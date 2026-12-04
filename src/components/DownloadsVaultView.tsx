@@ -8,7 +8,6 @@ import {
   Check,
   X,
   HardDriveDownload,
-  Film,
 } from 'lucide-react';
 import { UnifiedTrack } from '../types/music';
 import { usePlayer } from '../context/PlayerContext';
@@ -23,7 +22,6 @@ interface DownloadsVaultViewProps {
   onImportFiles: (files: FileList | File[]) => Promise<void>;
   onRequestRemoveDownload: (track: UnifiedTrack) => void;
   onExportLocal: (track: UnifiedTrack) => Promise<void>;
-  onSaveMp4ToDevice?: (track: UnifiedTrack) => void;
   onUpdateLocalMetadata: (key: string, title: string, artist: string) => Promise<void>;
   onDownloadTrack?: (track: UnifiedTrack) => void;
 }
@@ -43,7 +41,6 @@ export const DownloadsVaultView: React.FC<DownloadsVaultViewProps> = ({
   onImportFiles,
   onRequestRemoveDownload,
   onExportLocal,
-  onSaveMp4ToDevice,
   onUpdateLocalMetadata,
   onDownloadTrack,
 }) => {
@@ -115,7 +112,7 @@ export const DownloadsVaultView: React.FC<DownloadsVaultViewProps> = ({
             Offline Vault
           </h1>
           <p className="mt-1 text-sm text-[#A9A5C7] max-w-xl">
-            Songs saved on your PC or phone — play offline or export directly to your device Downloads folder as .mp3 or .mp4.
+            Songs saved on your PC or phone — play offline or export directly to your device Downloads folder as .mp3.
           </p>
           {offlineCount > 0 && (
             <p className="mt-1.5 text-xs text-[#D946EF] font-mono tabular-nums">
@@ -252,11 +249,7 @@ export const DownloadsVaultView: React.FC<DownloadsVaultViewProps> = ({
                         removeActionLabel="Remove download"
                       />
                       {track.source === 'local' && track.localBlobKey && (
-                        <div
-                          className={`grid gap-1.5 ${
-                            onSaveMp4ToDevice && track.youtubeVideoId ? 'grid-cols-2' : 'grid-cols-1'
-                          }`}
-                        >
+                        <div className="grid grid-cols-1 gap-1.5">
                           <button
                             type="button"
                             onClick={() => onExportLocal(track)}
@@ -265,16 +258,6 @@ export const DownloadsVaultView: React.FC<DownloadsVaultViewProps> = ({
                             <HardDriveDownload className="w-3.5 h-3.5 text-[#D946EF] shrink-0" />
                             <span>Save .MP3</span>
                           </button>
-                          {onSaveMp4ToDevice && track.youtubeVideoId && (
-                            <button
-                              type="button"
-                              onClick={() => onSaveMp4ToDevice(track)}
-                              className="w-full min-h-[36px] px-2.5 py-1.5 rounded-xl bg-[#17132B] hover:bg-[#1A0B2E] border border-white/[0.08] text-xs font-medium text-[#F8F9FF] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-                            >
-                              <Film className="w-3.5 h-3.5 text-[#D946EF] shrink-0" />
-                              <span>Save .MP4</span>
-                            </button>
-                          )}
                         </div>
                       )}
                     </>
@@ -305,10 +288,10 @@ export const DownloadsVaultView: React.FC<DownloadsVaultViewProps> = ({
           <Download className="w-5 h-5" />
         </div>
         <p className="text-sm font-medium text-[#F8F9FF]">
-          Tap Download MP3 or MP4 on any song, or drop MP3, FLAC, M4A, or WAV files here
+          Tap Download MP3 on any song, or drop MP3, FLAC, M4A, or WAV files here
         </p>
         <p className="text-xs text-[#A9A5C7] mt-1">
-          Stored offline on this device and ready to save to your PC or phone Downloads folder as .mp3 or .mp4 anytime.
+          Stored offline on this device and ready to save to your PC or phone Downloads folder as .mp3 anytime.
         </p>
       </div>
     </div>

@@ -1,6 +1,6 @@
 import { registerSW } from 'virtual:pwa-register';
 
-export const APP_VERSION = '2.3.5';
+export const APP_VERSION = '2.3.7';
 const VERSION_STORAGE_KEY = 'sonara_app_version';
 const RELOAD_GUARD_KEY = 'sonara_sw_reloaded_at';
 

@@ -5,11 +5,11 @@ import {
   getDoc,
   getDocs,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   Timestamp,
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
@@ -224,21 +224,23 @@ export function subscribeCloudLibrary(
 
   const artistsQuery = query(
     collection(db, 'users', uid, 'preferredArtists'),
-    orderBy('addedAt', 'desc')
+    where('ownerId', '==', uid)
   );
   const unsubArtists = onSnapshot(
     artistsQuery,
     (snapshot) => {
-      const items: PreferredArtistItem[] = snapshot.docs.map((docSnap) => {
-        const d = docSnap.data();
-        const ts = d.addedAt instanceof Timestamp ? d.addedAt.toMillis() : Date.now();
-        return {
-          name: String(d.name || ''),
-          imageUrl: d.imageUrl ? String(d.imageUrl) : undefined,
-          genreTag: d.genreTag ? String(d.genreTag) : undefined,
-          addedAt: ts,
-        };
-      });
+      const items: PreferredArtistItem[] = snapshot.docs
+        .map((docSnap) => {
+          const d = docSnap.data();
+          const ts = d.addedAt instanceof Timestamp ? d.addedAt.toMillis() : Date.now();
+          return {
+            name: String(d.name || ''),
+            imageUrl: d.imageUrl ? String(d.imageUrl) : undefined,
+            genreTag: d.genreTag ? String(d.genreTag) : undefined,
+            addedAt: ts,
+          };
+        })
+        .sort((a, b) => b.addedAt - a.addedAt);
       callbacks.onPreferredArtists(items.filter((a) => Boolean(a.name)));
     },
     (error) => handleFirestoreError(error, OperationType.LIST, `users/${uid}/preferredArtists`)
@@ -246,24 +248,30 @@ export function subscribeCloudLibrary(
 
   const likedQuery = query(
     collection(db, 'users', uid, 'likedTracks'),
-    orderBy('likedAt', 'desc')
+    where('ownerId', '==', uid)
   );
   const unsubLiked = onSnapshot(
     likedQuery,
     (snapshot) => {
-      const items: UnifiedTrack[] = snapshot.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          id: String(d.id || docSnap.id),
-          source: d.source === 'local' ? 'local' : 'youtube',
-          youtubeVideoId: d.youtubeVideoId ? String(d.youtubeVideoId) : undefined,
-          title: String(d.title || 'Untitled Track'),
-          artist: String(d.artist || 'Unknown Artist'),
-          albumOrChannel: String(d.albumOrChannel || ''),
-          durationSeconds: Number(d.durationSeconds) || 0,
-          thumbnailUrl: String(d.thumbnailUrl || VISUAL_ASSETS.defaultLocalCover),
-        };
-      });
+      const items: UnifiedTrack[] = [...snapshot.docs]
+        .sort((a, b) => {
+          const tsA = a.data().likedAt instanceof Timestamp ? a.data().likedAt.toMillis() : 0;
+          const tsB = b.data().likedAt instanceof Timestamp ? b.data().likedAt.toMillis() : 0;
+          return tsB - tsA;
+        })
+        .map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id || docSnap.id),
+            source: d.source === 'local' ? 'local' : 'youtube',
+            youtubeVideoId: d.youtubeVideoId ? String(d.youtubeVideoId) : undefined,
+            title: String(d.title || 'Untitled Track'),
+            artist: String(d.artist || 'Unknown Artist'),
+            albumOrChannel: String(d.albumOrChannel || ''),
+            durationSeconds: Number(d.durationSeconds) || 0,
+            thumbnailUrl: String(d.thumbnailUrl || VISUAL_ASSETS.defaultLocalCover),
+          };
+        });
       callbacks.onLikedTracks(items);
     },
     (error) => handleFirestoreError(error, OperationType.LIST, `users/${uid}/likedTracks`)
@@ -271,23 +279,29 @@ export function subscribeCloudLibrary(
 
   const playlistsQuery = query(
     collection(db, 'users', uid, 'playlists'),
-    orderBy('updatedAt', 'desc')
+    where('ownerId', '==', uid)
   );
   const unsubPlaylists = onSnapshot(
     playlistsQuery,
     (snapshot) => {
-      const items: UserPlaylist[] = snapshot.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          id: String(d.id || docSnap.id),
-          title: String(d.title || 'Untitled Playlist'),
-          description: String(d.description || ''),
-          privacyStatus: 'private',
-          itemCount: Number(d.itemCount) || 0,
-          thumbnailUrl: String(d.thumbnailUrl || VISUAL_ASSETS.defaultLocalCover),
-          origin: 'cloud',
-        };
-      });
+      const items: UserPlaylist[] = [...snapshot.docs]
+        .sort((a, b) => {
+          const tsA = a.data().updatedAt instanceof Timestamp ? a.data().updatedAt.toMillis() : 0;
+          const tsB = b.data().updatedAt instanceof Timestamp ? b.data().updatedAt.toMillis() : 0;
+          return tsB - tsA;
+        })
+        .map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id || docSnap.id),
+            title: String(d.title || 'Untitled Playlist'),
+            description: String(d.description || ''),
+            privacyStatus: 'private',
+            itemCount: Number(d.itemCount) || 0,
+            thumbnailUrl: String(d.thumbnailUrl || VISUAL_ASSETS.defaultLocalCover),
+            origin: 'cloud',
+          };
+        });
       callbacks.onPlaylists(items);
     },
     (error) => handleFirestoreError(error, OperationType.LIST, `users/${uid}/playlists`)
@@ -416,7 +430,12 @@ export async function deleteCloudPlaylist(uid: string, playlistId: string): Prom
   const safeId = sanitizeId(playlistId, 'pl');
   const path = `users/${uid}/playlists/${safeId}`;
   try {
-    const itemsSnap = await getDocs(collection(db, 'users', uid, 'playlists', safeId, 'tracks'));
+    const itemsSnap = await getDocs(
+      query(
+        collection(db, 'users', uid, 'playlists', safeId, 'tracks'),
+        where('ownerId', '==', uid)
+      )
+    );
     for (const itemDoc of itemsSnap.docs) {
       await deleteDoc(itemDoc.ref);
     }
@@ -435,23 +454,29 @@ export async function fetchCloudPlaylistTracks(
   try {
     const q = query(
       collection(db, 'users', uid, 'playlists', safeId, 'tracks'),
-      orderBy('addedAt', 'asc')
+      where('ownerId', '==', uid)
     );
     const snap = await getDocs(q);
-    return snap.docs.map((docSnap) => {
-      const d = docSnap.data();
-      return {
-        id: String(d.id || docSnap.id),
-        playlistItemId: String(d.id || docSnap.id),
-        source: d.source === 'local' ? 'local' : 'youtube',
-        youtubeVideoId: d.youtubeVideoId ? String(d.youtubeVideoId) : undefined,
-        title: String(d.title || 'Untitled Track'),
-        artist: String(d.artist || 'Unknown Artist'),
-        albumOrChannel: String(d.albumOrChannel || ''),
-        durationSeconds: Number(d.durationSeconds) || 0,
-        thumbnailUrl: String(d.thumbnailUrl || VISUAL_ASSETS.defaultLocalCover),
-      };
-    });
+    return [...snap.docs]
+      .sort((a, b) => {
+        const tsA = a.data().addedAt instanceof Timestamp ? a.data().addedAt.toMillis() : 0;
+        const tsB = b.data().addedAt instanceof Timestamp ? b.data().addedAt.toMillis() : 0;
+        return tsA - tsB;
+      })
+      .map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          id: String(d.id || docSnap.id),
+          playlistItemId: String(d.id || docSnap.id),
+          source: d.source === 'local' ? 'local' : 'youtube',
+          youtubeVideoId: d.youtubeVideoId ? String(d.youtubeVideoId) : undefined,
+          title: String(d.title || 'Untitled Track'),
+          artist: String(d.artist || 'Unknown Artist'),
+          albumOrChannel: String(d.albumOrChannel || ''),
+          durationSeconds: Number(d.durationSeconds) || 0,
+          thumbnailUrl: String(d.thumbnailUrl || VISUAL_ASSETS.defaultLocalCover),
+        };
+      });
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
@@ -558,7 +583,12 @@ export async function syncTastePreferencesToCloud(
       });
     }
 
-    const existingSnap = await getDocs(collection(db, 'users', uid, 'preferredArtists'));
+    const existingSnap = await getDocs(
+      query(
+        collection(db, 'users', uid, 'preferredArtists'),
+        where('ownerId', '==', uid)
+      )
+    );
     const desiredMap = new Map<string, PreferredArtistItem>();
     for (const artist of prefs.preferredArtists.slice(0, 30)) {
       const id = normalizeArtistDocId(artist.name);
@@ -602,7 +632,12 @@ export async function migrateLocalLibraryToCloud(
   let importedPlaylists = 0;
 
   try {
-    const existingLikesSnap = await getDocs(collection(db, 'users', uid, 'likedTracks'));
+    const existingLikesSnap = await getDocs(
+      query(
+        collection(db, 'users', uid, 'likedTracks'),
+        where('ownerId', '==', uid)
+      )
+    );
     const existingLikeIds = new Set(existingLikesSnap.docs.map((d) => d.id));
 
     for (const track of data.likedTracks) {
@@ -614,7 +649,12 @@ export async function migrateLocalLibraryToCloud(
       }
     }
 
-    const existingPlaylistsSnap = await getDocs(collection(db, 'users', uid, 'playlists'));
+    const existingPlaylistsSnap = await getDocs(
+      query(
+        collection(db, 'users', uid, 'playlists'),
+        where('ownerId', '==', uid)
+      )
+    );
     const existingTitles = new Set(
       existingPlaylistsSnap.docs.map((d) => String(d.data().title || '').trim().toLowerCase())
     );

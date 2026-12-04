@@ -65,7 +65,8 @@ export async function fetchPersonalizedForYouFeed(
   topArtists: string[],
   excludeVideoIds: string[] = [],
   preferredGenres: string[] = [],
-  listeningVibe?: ListeningVibeId
+  listeningVibe?: ListeningVibeId,
+  refreshStep = 0
 ): Promise<ForYouFeedPayload> {
   const params = new URLSearchParams();
   if (topArtists.length > 0) {
@@ -79,6 +80,9 @@ export async function fetchPersonalizedForYouFeed(
   }
   if (excludeVideoIds.length > 0) {
     params.set('exclude', excludeVideoIds.slice(0, 20).join(','));
+  }
+  if (refreshStep > 0) {
+    params.set('refresh', String(refreshStep));
   }
   const res = await fetch(`/api/music/for-you?${params.toString()}`);
   if (!res.ok) {
@@ -182,14 +186,13 @@ export async function fetchTrackLyrics(
 export function buildTrackDownloadUrl(
   videoId: string,
   title: string,
-  artist: string,
-  format: 'mp3' | 'mp4' = 'mp3'
+  artist: string
 ): string {
   const params = new URLSearchParams({
     videoId: videoId.trim(),
     title: title.trim(),
     artist: artist.trim(),
-    format,
+    format: 'mp3',
   });
   return `/api/music/download?${params.toString()}`;
 }
@@ -199,7 +202,7 @@ export function buildMp3DownloadUrl(
   title: string,
   artist: string
 ): string {
-  return buildTrackDownloadUrl(videoId, title, artist, 'mp3');
+  return buildTrackDownloadUrl(videoId, title, artist);
 }
 
 export async function downloadTrackAsMp3Blob(
@@ -263,12 +266,30 @@ export async function searchPublicCatalogMusic(
     q: trimmed,
     limit: String(maxResults),
   });
-  const res = await fetch(`/api/music/search?${params.toString()}`);
-  if (!res.ok) {
-    throw new Error('Music catalog search failed');
+  const url = `/api/music/search?${params.toString()}`;
+
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        return (data.tracks || []) as UnifiedTrack[];
+      }
+      const errBody = await res.json().catch(() => ({}));
+      lastError = new Error(errBody?.error || 'Music catalog search failed');
+      if (res.status < 500) {
+        break;
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error('Music catalog search failed');
+    }
+    if (attempt === 0) {
+      await new Promise((r) => setTimeout(r, 350));
+    }
   }
-  const data = await res.json();
-  return (data.tracks || []) as UnifiedTrack[];
+
+  throw lastError || new Error('Music catalog search failed');
 }
 
 export async function importPublicPlaylistByUrl(urlOrId: string): Promise<UserPlaylist> {

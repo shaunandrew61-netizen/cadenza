@@ -133,7 +133,7 @@ export interface AppSettings {
   dynamicColors: boolean;
   accentPresetHex: string;
   autoplayEndlessQueue: boolean;
-  defaultPlayerView: 'artwork' | 'video';
+  defaultPlayerView: 'artwork';
   audioEnhancement: AudioEnhancementSettings;
 }
 

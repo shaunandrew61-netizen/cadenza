@@ -510,7 +510,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </p>
             </div>
 
-            {isLoadingForYou && forYouTracks.length === 0 ? (
+            {isLoadingForYou ? (
               <TrackCardGridSkeleton count={10} />
             ) : forYouTracks.length > 0 ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
@@ -528,10 +528,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 ))}
               </div>
             ) : (
-              <div className="rounded-3xl bg-[#17132B] border border-white/[0.06] p-10 text-center">
+              <div className="rounded-3xl bg-[#17132B] border border-white/[0.06] p-8 sm:p-10 text-center space-y-4">
                 <p className="text-sm text-[#A9A5C7]">
-                  Start playing or liking songs to build your personalized recommendations.
+                  Tap Refresh Picks for global standout tracks, or pick a few genres to tune your
+                  mix.
                 </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={onRefreshForYou}
+                    className="min-h-[38px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#8A2BE2] to-[#D946EF] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Refresh Picks</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTasteOnboardingOpen(true)}
+                    className="min-h-[38px] px-4 py-2 rounded-xl bg-white/[0.08] hover:bg-white/14 text-[#F8F9FF] text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#D946EF]" />
+                    <span>Tune Taste</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>

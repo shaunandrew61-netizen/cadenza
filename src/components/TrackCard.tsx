@@ -12,14 +12,11 @@ import {
   Check,
   HardDriveDownload,
   Edit3,
-  Film,
 } from 'lucide-react';
 import { UnifiedTrack } from '../types/music';
 import { usePlayer } from '../context/PlayerContext';
 import { ArtworkImage } from './ArtworkImage';
 import { getCleanArtistSubtitle, getTrackSignature } from '../utils/formatters';
-import { buildTrackDownloadUrl } from '../services/youtubeApi';
-import { buildMp4FileName } from '../services/localVault';
 
 interface TrackCardProps {
   track: UnifiedTrack;
@@ -237,32 +234,6 @@ export const TrackCard: React.FC<TrackCardProps> = ({
                     <span>Download MP3</span>
                   </>
                 )}
-              </button>
-            )}
-
-            {track.youtubeVideoId && (
-              <button
-                type="button"
-                onClick={() => {
-                  const cleanArtist = getCleanArtistSubtitle(track) || track.artist;
-                  const anchor = document.createElement('a');
-                  anchor.href = buildTrackDownloadUrl(
-                    track.youtubeVideoId!,
-                    track.title,
-                    cleanArtist,
-                    'mp4'
-                  );
-                  anchor.download = buildMp4FileName(track.title, cleanArtist);
-                  document.body.appendChild(anchor);
-                  anchor.click();
-                  document.body.removeChild(anchor);
-                  pushToast('Downloading .MP4 video', `${track.title} · ${cleanArtist}`, 'success');
-                  setMenuOpen(false);
-                }}
-                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-[#F8F9FF] hover:bg-white/[0.08] transition-colors text-left"
-              >
-                <Film className="w-3.5 h-3.5 text-[#A9A5C7] shrink-0" />
-                <span>Download MP4</span>
               </button>
             )}
 

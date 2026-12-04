@@ -79,7 +79,7 @@ interface PlayerContextValue {
   playbackRate: number;
   sleepTimerRemainingSec: number | null;
   playerExpanded: boolean;
-  mediaViewMode: 'artwork' | 'video';
+  mediaViewMode: 'artwork';
   playerSideTab: 'queue' | 'lyrics';
   queueDrawerOpen: boolean;
   palette: DynamicThemePalette;
@@ -117,7 +117,7 @@ interface PlayerContextValue {
   setPlaybackRate: (rate: number) => void;
   setSleepTimerMinutes: (minutes: number | null) => void;
   setPlayerExpanded: (expanded: boolean) => void;
-  setMediaViewMode: (mode: 'artwork' | 'video') => void;
+  setMediaViewMode: (mode: 'artwork') => void;
   setPlayerSideTab: (tab: 'queue' | 'lyrics') => void;
   setQueueDrawerOpen: (open: boolean) => void;
 
@@ -173,8 +173,7 @@ function loadInitialSettings(): AppSettings {
         typeof parsed.autoplayEndlessQueue === 'boolean'
           ? parsed.autoplayEndlessQueue
           : DEFAULT_SETTINGS.autoplayEndlessQueue,
-      defaultPlayerView:
-        parsed.defaultPlayerView === 'video' ? 'video' : 'artwork',
+      defaultPlayerView: 'artwork',
       audioEnhancement: sanitizeAudioEnhancement(parsed.audioEnhancement),
     };
   } catch {
@@ -211,9 +210,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [sleepTimerRemainingSec, setSleepTimerRemainingSec] = useState<number | null>(null);
   const [settings, setSettings] = useState<AppSettings>(() => loadInitialSettings());
   const [playerExpanded, setPlayerExpandedState] = useState<boolean>(false);
-  const [mediaViewMode, setMediaViewMode] = useState<'artwork' | 'video'>(
-    () => loadInitialSettings().defaultPlayerView
-  );
+  const [mediaViewMode, setMediaViewMode] = useState<'artwork'>('artwork');
   const [playerSideTab, setPlayerSideTab] = useState<'queue' | 'lyrics'>('queue');
   const [queueDrawerOpen, setQueueDrawerOpen] = useState<boolean>(false);
   const [palette, setPalette] = useState<DynamicThemePalette>(() =>
@@ -710,14 +707,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, [settings.audioEnhancement, activeTrackLoudnessLufs, volume, applyDspParametersToGraph]);
 
   const setPlayerExpanded = useCallback((expanded: boolean) => {
-    if (expanded) {
-      const active = stateRef.current.currentTrack;
-      if (active?.source === 'youtube') {
-        setMediaViewMode(stateRef.current.settings.defaultPlayerView);
-      } else {
-        setMediaViewMode('artwork');
-      }
-    }
+    setMediaViewMode('artwork');
     setPlayerExpandedState(expanded);
   }, []);
 
@@ -1193,9 +1183,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       ) {
         ytPlayerRef.current.pauseVideo();
       }
-      if (mediaViewMode === 'video') {
-        setMediaViewMode('artwork');
-      }
 
       if (currentTrack.localBlobKey && audioRef.current) {
         setIsBuffering(true);
@@ -1236,8 +1223,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setIsBuffering(true);
 
       const loadYoutubeOrOffline = async () => {
-        // Use local offline MP3 whenever offline or when downloaded in audio mode
-        if (mediaViewMode !== 'video') {
+        // Use local offline MP3 whenever downloaded
+        {
           try {
             const offlineMatch = await findLocalTrackByVideoIdOrSig(
               currentTrack.youtubeVideoId,
@@ -1958,8 +1945,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [currentTrack, activeTrackLoudnessLufs, settings.audioEnhancement]
   );
 
-  const showLiveYoutubeVideo =
-    playerExpanded && mediaViewMode === 'video' && currentTrack?.source === 'youtube';
+  // Audio-only playback: keep YouTube IFrame permanently hidden as background audio engine
 
   const contextValue = useMemo<PlayerContextValue>(
     () => ({
@@ -2092,14 +2078,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     <PlayerContext.Provider value={contextValue}>
       {children}
 
-      {/* Persistent YouTube IFrame Host — never unmounts so audio never resets */}
+      {/* Persistent Hidden YouTube Audio Engine — never unmounts so audio never resets */}
       <div
-        aria-hidden={!showLiveYoutubeVideo}
-        className={
-          showLiveYoutubeVideo
-            ? 'fixed z-[75] left-1/2 -translate-x-1/2 top-[110px] sm:top-[128px] w-[min(90vw,540px)] aspect-video rounded-3xl overflow-hidden shadow-2xl border border-white/10 bg-black transition-opacity duration-150 opacity-100'
-            : 'fixed bottom-0 left-0 w-px h-px opacity-0 pointer-events-none overflow-hidden -z-50'
-        }
+        aria-hidden="true"
+        className="fixed bottom-0 left-0 w-px h-px opacity-0 pointer-events-none overflow-hidden -z-50"
       >
         <div id="cadenza-yt-iframe-target" className="w-full h-full" />
       </div>

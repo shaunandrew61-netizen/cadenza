@@ -18,7 +18,6 @@ import {
   Loader2,
   SlidersHorizontal,
   HardDriveDownload,
-  Film,
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { ArtworkImage } from './ArtworkImage';
@@ -34,7 +33,6 @@ interface ExpandedPlayerSheetProps {
   onToggleCurrentLike: () => void;
   onDownloadCurrentTrack: () => void;
   onSaveMp3ToDevice?: (track: UnifiedTrack) => void;
-  onSaveMp4ToDevice?: (track: UnifiedTrack) => void;
   onAddTrackToPlaylist: (track: UnifiedTrack) => void;
   onOpenArtist?: (artistName: string) => void;
 }
@@ -47,7 +45,6 @@ export const ExpandedPlayerSheet: React.FC<ExpandedPlayerSheetProps> = ({
   onToggleCurrentLike,
   onDownloadCurrentTrack,
   onSaveMp3ToDevice,
-  onSaveMp4ToDevice,
   onAddTrackToPlaylist,
   onOpenArtist,
 }) => {
@@ -65,8 +62,6 @@ export const ExpandedPlayerSheet: React.FC<ExpandedPlayerSheetProps> = ({
     isShuffled,
     playbackRate,
     sleepTimerRemainingSec,
-    mediaViewMode,
-    setMediaViewMode,
     playerSideTab,
     setPlayerSideTab,
     palette,
@@ -106,47 +101,16 @@ export const ExpandedPlayerSheet: React.FC<ExpandedPlayerSheetProps> = ({
       <div className="flex items-center justify-between px-4 sm:px-8 h-16 sm:h-20 shrink-0">
         <button
           type="button"
-          onClick={() => {
-            setMediaViewMode('artwork');
-            setPlayerExpanded(false);
-          }}
+          onClick={() => setPlayerExpanded(false)}
           className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-[#F8F9FF] hover:bg-white/10 transition-colors"
           aria-label="Minimize Now Playing"
         >
           <ChevronDown className="w-6 h-6" />
         </button>
 
-        {/* Audio / Video Segmented Switch */}
-        {currentTrack.source === 'youtube' ? (
-          <div className="flex items-center gap-1 p-1 rounded-full bg-[#100D20] border border-white/10">
-            <button
-              type="button"
-              onClick={() => setMediaViewMode('artwork')}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
-                mediaViewMode === 'artwork'
-                  ? 'bg-gradient-to-r from-[#8A2BE2] to-[#D946EF] text-white'
-                  : 'text-[#A9A5C7] hover:text-white'
-              }`}
-            >
-              Audio
-            </button>
-            <button
-              type="button"
-              onClick={() => setMediaViewMode('video')}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
-                mediaViewMode === 'video'
-                  ? 'bg-gradient-to-r from-[#8A2BE2] to-[#D946EF] text-white'
-                  : 'text-[#A9A5C7] hover:text-white'
-              }`}
-            >
-              Video
-            </button>
-          </div>
-        ) : (
-          <span className="font-display text-xs font-semibold tracking-wider text-[#A9A5C7] uppercase">
-            Now Playing
-          </span>
-        )}
+        <span className="font-display text-xs font-semibold tracking-wider text-[#A9A5C7] uppercase">
+          Now Playing
+        </span>
 
         {/* Playback Settings Popover Trigger */}
         <div className="relative">
@@ -238,10 +202,9 @@ export const ExpandedPlayerSheet: React.FC<ExpandedPlayerSheetProps> = ({
 
       {/* Main 2-Column Listening Stage */}
       <div className="flex-1 max-w-6xl w-full mx-auto px-5 sm:px-8 pb-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-        {/* Left Stage: Artwork / Video / Mobile Synced Lyrics + Actions + Transport */}
+        {/* Left Stage: Artwork / Mobile Synced Lyrics + Actions + Transport */}
         <div className="lg:col-span-7 flex flex-col items-center">
-          {playerSideTab === 'lyrics' &&
-          !(mediaViewMode === 'video' && currentTrack.source === 'youtube') ? (
+          {playerSideTab === 'lyrics' ? (
             <>
               <div className="lg:hidden w-full max-w-[440px] h-[340px] sm:h-[380px] rounded-3xl bg-[#100D20]/90 border border-[#8A2BE2]/25 overflow-hidden shadow-2xl flex flex-col">
                 <LyricDisplay
@@ -258,8 +221,6 @@ export const ExpandedPlayerSheet: React.FC<ExpandedPlayerSheetProps> = ({
                 />
               </div>
             </>
-          ) : mediaViewMode === 'video' && currentTrack.source === 'youtube' ? (
-            <div className="w-[min(90vw,540px)] aspect-video rounded-3xl bg-black/40 border border-white/10" />
           ) : (
             <div className="w-full max-w-[330px] sm:max-w-[380px] aspect-square rounded-[28px] overflow-hidden shadow-[0_24px_60px_rgba(138,43,226,0.28)] border border-white/10 bg-[#17132B]">
               <ArtworkImage
@@ -312,7 +273,7 @@ export const ExpandedPlayerSheet: React.FC<ExpandedPlayerSheetProps> = ({
               )}
             </div>
 
-            {/* Action Bar: Offline MP3 Download + Save MP3/MP4 + Add to Playlist + Lyrics Toggle */}
+            {/* Action Bar: Offline MP3 Download + Save MP3 + Add to Playlist + Lyrics Toggle */}
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -353,17 +314,6 @@ export const ExpandedPlayerSheet: React.FC<ExpandedPlayerSheetProps> = ({
                 </button>
               )}
 
-              {onSaveMp4ToDevice && currentTrack.youtubeVideoId && (
-                <button
-                  type="button"
-                  onClick={() => onSaveMp4ToDevice(currentTrack)}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#17132B] hover:bg-[#1A0B2E] border border-white/[0.08] text-xs font-medium text-[#A9A5C7] hover:text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                >
-                  <Film className="w-3.5 h-3.5" />
-                  <span>Save .MP4</span>
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={() => onAddTrackToPlaylist(currentTrack)}
@@ -378,9 +328,6 @@ export const ExpandedPlayerSheet: React.FC<ExpandedPlayerSheetProps> = ({
                 aria-pressed={playerSideTab === 'lyrics'}
                 onClick={() => {
                   const nextTab = playerSideTab === 'lyrics' ? 'queue' : 'lyrics';
-                  if (nextTab === 'lyrics' && mediaViewMode === 'video') {
-                    setMediaViewMode('artwork');
-                  }
                   setPlayerSideTab(nextTab);
                 }}
                 className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
@@ -488,10 +435,7 @@ export const ExpandedPlayerSheet: React.FC<ExpandedPlayerSheetProps> = ({
         {/* Right Stage: Segmented Up Next Queue & Live Auto-Synced Lyrics */}
         <div
           className={`lg:col-span-5 rounded-3xl bg-[#100D20]/95 border border-white/[0.08] p-5 flex-col h-[480px] sm:h-[540px] ${
-            playerSideTab === 'lyrics' &&
-            !(mediaViewMode === 'video' && currentTrack.source === 'youtube')
-              ? 'hidden lg:flex'
-              : 'flex'
+            playerSideTab === 'lyrics' ? 'hidden lg:flex' : 'flex'
           }`}
         >
           <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-white/[0.06] shrink-0">

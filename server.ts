@@ -7,7 +7,7 @@ import { Readable } from 'stream';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 
-const SERVER_APP_VERSION = '2.3.5';
+const SERVER_APP_VERSION = '2.3.7';
 
 interface ServerTrack {
   id: string;
@@ -272,23 +272,37 @@ function mapLockupViewModel(lock: any, idx?: number): ServerTrack | null {
   };
 }
 
-async function searchPublicYouTubeMusic(query: string, limit = 24): Promise<ServerTrack[]> {
-  const cacheKey = `search:${query.toLowerCase()}:${limit}`;
-  const cached = getCached<ServerTrack[]>(cacheKey);
-  if (cached) return cached;
+const inFlightSearchPromises = new Map<string, Promise<ServerTrack[]>>();
+const staleSearchCache = new Map<string, ServerTrack[]>();
 
-  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(
-    query
-  )}&hl=en&gl=US`;
-  const response = await fetch(url, { headers: BROWSER_HEADERS });
-  if (!response.ok) {
-    throw new Error(`Catalog lookup failed (${response.status})`);
+function setStaleSearchCache(key: string, tracks: ServerTrack[]): void {
+  if (tracks.length === 0) return;
+  if (staleSearchCache.size > 300) {
+    const oldestKey = staleSearchCache.keys().next().value;
+    if (oldestKey) staleSearchCache.delete(oldestKey);
   }
+  staleSearchCache.set(key, tracks);
+}
 
-  const html = await response.text();
-  const data = extractYtInitialData(html);
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 9000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function extractTracksFromYouTubeData(data: any, limit: number): ServerTrack[] {
   if (!data) return [];
-
   const renderers = collectNodesByKey(data, 'videoRenderer');
   const seen = new Set<string>();
   const tracks: ServerTrack[] = [];
@@ -314,8 +328,140 @@ async function searchPublicYouTubeMusic(query: string, limit = 24): Promise<Serv
     }
   }
 
-  setCached(cacheKey, tracks);
   return tracks;
+}
+
+async function fetchYouTubeSearchViaInnertube(
+  query: string,
+  limit: number
+): Promise<ServerTrack[]> {
+  const res = await fetchWithTimeout(
+    'https://www.youtube.com/youtubei/v1/search?prettyPrint=false',
+    {
+      method: 'POST',
+      headers: {
+        ...BROWSER_HEADERS,
+        'Content-Type': 'application/json',
+        Connection: 'close',
+      },
+      body: JSON.stringify({
+        query,
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: '2.20240726.00.00',
+            hl: 'en',
+            gl: 'US',
+          },
+        },
+      }),
+    },
+    9000
+  );
+  if (!res.ok) {
+    throw new Error(`InnerTube search failed (${res.status})`);
+  }
+  const data = await res.json();
+  return extractTracksFromYouTubeData(data, limit);
+}
+
+async function fetchYouTubeSearchViaHtml(
+  query: string,
+  limit: number
+): Promise<ServerTrack[]> {
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(
+    query
+  )}&hl=en&gl=US`;
+  const response = await fetchWithTimeout(
+    url,
+    {
+      headers: {
+        ...BROWSER_HEADERS,
+        Connection: 'close',
+      },
+    },
+    9000
+  );
+  if (!response.ok) {
+    throw new Error(`Catalog lookup failed (${response.status})`);
+  }
+
+  const html = await response.text();
+  const data = extractYtInitialData(html);
+  return extractTracksFromYouTubeData(data, limit);
+}
+
+async function searchPublicYouTubeMusic(query: string, limit = 24): Promise<ServerTrack[]> {
+  const cleanQuery = query.trim();
+  if (!cleanQuery) return [];
+
+  const cacheKey = `search:${cleanQuery.toLowerCase()}:${limit}`;
+  const cached = getCached<ServerTrack[]>(cacheKey);
+  if (cached) return cached;
+
+  const existingInFlight = inFlightSearchPromises.get(cacheKey);
+  if (existingInFlight) return existingInFlight;
+
+  const task = (async () => {
+    const attemptStrategies = [
+      () => fetchYouTubeSearchViaInnertube(cleanQuery, limit),
+      () => fetchYouTubeSearchViaHtml(cleanQuery, limit),
+      () => fetchYouTubeSearchViaInnertube(cleanQuery, limit),
+      () => fetchYouTubeSearchViaHtml(cleanQuery, limit),
+    ];
+
+    let lastError: unknown = null;
+    for (let i = 0; i < attemptStrategies.length; i++) {
+      try {
+        const tracks = await attemptStrategies[i]();
+        if (tracks.length > 0) {
+          setCached(cacheKey, tracks);
+          setStaleSearchCache(cacheKey, tracks);
+          return tracks;
+        }
+      } catch (err) {
+        lastError = err;
+        if (i < attemptStrategies.length - 1) {
+          await new Promise((r) => setTimeout(r, 180 * (i + 1)));
+        }
+      }
+    }
+
+    const simplified = cleanQuery
+      .replace(/\b(official audio|official|topic)\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (simplified && simplified !== cleanQuery) {
+      try {
+        const simplifiedTracks = await fetchYouTubeSearchViaInnertube(simplified, limit);
+        if (simplifiedTracks.length > 0) {
+          setCached(cacheKey, simplifiedTracks);
+          setStaleSearchCache(cacheKey, simplifiedTracks);
+          return simplifiedTracks;
+        }
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    const stale = staleSearchCache.get(cacheKey);
+    if (stale && stale.length > 0) {
+      setCached(cacheKey, stale, 60 * 1000);
+      return stale;
+    }
+
+    if (lastError) {
+      throw lastError instanceof Error ? lastError : new Error('Catalog search failed');
+    }
+    return [];
+  })();
+
+  inFlightSearchPromises.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    inFlightSearchPromises.delete(cacheKey);
+  }
 }
 
 // Parse LRC [mm:ss.xx] lines into sorted timed lyric entries
@@ -1098,9 +1244,9 @@ async function resolveStorePreviewAudio(
   return null;
 }
 
-async function resolveYouTubeDownloadStreams(
+async function resolveYouTubeDownloadAudioStream(
   videoId: string
-): Promise<{ audioUrl: string | null; mp4Url: string | null }> {
+): Promise<string | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
 
@@ -1129,13 +1275,13 @@ async function resolveYouTubeDownloadStreams(
       signal: controller.signal,
     });
     clearTimeout(timeout);
-    if (!res.ok) return { audioUrl: null, mp4Url: null };
+    if (!res.ok) return null;
 
     const data = (await res.json()) as {
       playabilityStatus?: { status?: string };
-      streamingData?: { formats?: any[]; adaptiveFormats?: any[] };
+      streamingData?: { adaptiveFormats?: any[] };
     };
-    if (data?.playabilityStatus?.status !== 'OK') return { audioUrl: null, mp4Url: null };
+    if (data?.playabilityStatus?.status !== 'OK') return null;
 
     const audioFormats = (data.streamingData?.adaptiveFormats || []).filter(
       (f) => typeof f?.mimeType === 'string' && f.mimeType.startsWith('audio/') && typeof f?.url === 'string'
@@ -1147,26 +1293,10 @@ async function resolveYouTubeDownloadStreams(
       webmFormats[0] ||
       audioFormats.sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0))[0];
 
-    const muxedMp4Formats = (data.streamingData?.formats || [])
-      .filter(
-        (f) =>
-          typeof f?.mimeType === 'string' &&
-          f.mimeType.includes('video/mp4') &&
-          typeof f?.url === 'string'
-      )
-      .sort(
-        (a, b) =>
-          (Number(b.height) || 0) - (Number(a.height) || 0) ||
-          (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0)
-      );
-
-    return {
-      audioUrl: validateMediaStreamUrl(bestAudio?.url),
-      mp4Url: validateMediaStreamUrl(muxedMp4Formats[0]?.url),
-    };
+    return validateMediaStreamUrl(bestAudio?.url);
   } catch {
     clearTimeout(timeout);
-    return { audioUrl: null, mp4Url: null };
+    return null;
   }
 }
 
@@ -1370,6 +1500,7 @@ async function startServer() {
       const rawGenres = String(req.query.genres || '').trim();
       const rawVibe = String(req.query.vibe || '').trim();
       const rawExclude = String(req.query.exclude || '').trim();
+      const refreshStep = Math.max(0, Number.parseInt(String(req.query.refresh || '0'), 10) || 0);
 
       const artists = rawArtists
         ? rawArtists
@@ -1396,6 +1527,15 @@ async function startServer() {
           : []
       );
 
+      const discoveryFallbacks = [
+        'essential modern hits songs official audio topic',
+        'trending pop r&b songs official audio topic',
+        'chill indie soul pop official audio topic',
+        'breakout new singles official audio topic',
+        'global top hits music official audio',
+        'afrobeats electronic pop hits official audio',
+      ];
+
       const queries: string[] = [];
       for (const artist of artists.slice(0, 3)) {
         queries.push(`${artist} songs official audio topic`);
@@ -1411,12 +1551,15 @@ async function startServer() {
       if (vibeQuery && queries.length < 5) {
         queries.push(vibeQuery);
       }
-      if (queries.length === 0) {
-        queries.push(
-          'essential modern hits songs official audio topic',
-          'chill indie soul pop official audio topic',
-          'breakout new singles official audio topic'
-        );
+
+      // Ensure at least 3 distinct queries even when no favorite genres or artists are chosen,
+      // rotating across discovery pools on each "Refresh Picks" tap.
+      for (let offset = 0; offset < discoveryFallbacks.length && queries.length < 3; offset++) {
+        const candidateQuery =
+          discoveryFallbacks[(refreshStep * 2 + offset) % discoveryFallbacks.length];
+        if (!queries.includes(candidateQuery)) {
+          queries.push(candidateQuery);
+        }
       }
 
       const results = await Promise.allSettled(
@@ -1446,11 +1589,13 @@ async function startServer() {
       // Interleave remaining pools so For You mixes preferred artists, genres, and vibe naturally
       const pools = results.map((r) => (r.status === 'fulfilled' ? r.value : []));
       const recommended: ServerTrack[] = [];
+      const recommendedIds = new Set<string>();
       const maxLen = Math.max(0, ...pools.map((p) => p.length));
 
       for (let i = 0; i < maxLen && recommended.length < 18; i++) {
         for (let pIdx = 0; pIdx < pools.length && recommended.length < 18; pIdx++) {
-          const candidate = pools[pIdx][i];
+          const shiftedPoolIdx = (pIdx + refreshStep) % pools.length;
+          const candidate = pools[shiftedPoolIdx][i];
           if (
             candidate?.youtubeVideoId &&
             !seen.has(candidate.youtubeVideoId) &&
@@ -1458,7 +1603,27 @@ async function startServer() {
             candidate.durationSeconds <= 600
           ) {
             seen.add(candidate.youtubeVideoId);
+            recommendedIds.add(candidate.youtubeVideoId);
             recommended.push(candidate);
+          }
+        }
+      }
+
+      // If exclusions filtered out too many tracks (common after repeated refreshes),
+      // backfill from fetched pools without duplicates so the feed never goes blank.
+      if (recommended.length < 10) {
+        for (let i = 0; i < maxLen && recommended.length < 15; i++) {
+          for (let pIdx = 0; pIdx < pools.length && recommended.length < 15; pIdx++) {
+            const candidate = pools[pIdx][i];
+            if (
+              candidate?.youtubeVideoId &&
+              !recommendedIds.has(candidate.youtubeVideoId) &&
+              candidate.durationSeconds > 0 &&
+              candidate.durationSeconds <= 600
+            ) {
+              recommendedIds.add(candidate.youtubeVideoId);
+              recommended.push(candidate);
+            }
           }
         }
       }
@@ -1580,11 +1745,10 @@ async function startServer() {
   app.get('/api/music/download', async (req, res) => {
     const videoId = String(req.query.videoId || '').trim();
     if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
-      res.status(400).json({ error: 'Invalid video identifier.' });
+      res.status(400).json({ error: 'Invalid track identifier.' });
       return;
     }
 
-    const format = String(req.query.format || 'mp3').toLowerCase() === 'mp4' ? 'mp4' : 'mp3';
     let safeTitle = sanitizeHeaderText(String(req.query.title || ''), '');
     let safeArtist = sanitizeHeaderText(String(req.query.artist || ''), '');
     if (!safeTitle || !safeArtist) {
@@ -1592,54 +1756,15 @@ async function startServer() {
       if (!safeTitle) safeTitle = sanitizeHeaderText(oembed?.title || '', 'Cadenza Track');
       if (!safeArtist) safeArtist = sanitizeHeaderText(oembed?.artist || '', 'Cadenza');
     }
-    const downloadName = `${safeArtist} - ${safeTitle}.${format}`;
-    const asciiFallback = downloadName.replace(/[^\x20-\x7E]/g, '_') || `track.${format}`;
+    const downloadName = `${safeArtist} - ${safeTitle}.mp3`;
+    const asciiFallback = downloadName.replace(/[^\x20-\x7E]/g, '_') || 'track.mp3';
 
     try {
-      const { audioUrl: ytAudio, mp4Url: ytMp4 } = await resolveYouTubeDownloadStreams(videoId);
-
-      // Direct YouTube muxed MP4 stream when server IP is permitted
-      if (format === 'mp4' && ytMp4) {
-        const upstreamController = new AbortController();
-        const upstreamTimeout = setTimeout(() => upstreamController.abort(), 30000);
-        const upstream = await fetch(ytMp4, {
-          headers: {
-            'User-Agent':
-              'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
-          },
-          signal: upstreamController.signal,
-        });
-        clearTimeout(upstreamTimeout);
-
-        if (upstream.ok && upstream.body) {
-          res.setHeader('Content-Type', 'video/mp4');
-          const contentLen = upstream.headers.get('content-length');
-          if (contentLen) res.setHeader('Content-Length', contentLen);
-          res.setHeader(
-            'Content-Disposition',
-            `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(downloadName)}`
-          );
-          res.setHeader('Cache-Control', 'no-store');
-
-          const nodeStream = Readable.fromWeb(upstream.body as any);
-          nodeStream.on('error', () => {
-            if (!res.headersSent) res.status(502).end();
-            else res.end();
-          });
-          res.on('close', () => {
-            if (!res.writableEnded) {
-              upstreamController.abort();
-              nodeStream.destroy();
-            }
-          });
-          nodeStream.pipe(res);
-          return;
-        }
-      }
+      const ytAudio = await resolveYouTubeDownloadAudioStream(videoId);
 
       // Resolve audio source cleanly across YouTube -> SoundCloud (full) -> Audius (full) -> iTunes/Deezer fallback
       let resolvedAudioUrl: string | null = ytAudio;
-      let isYouTubeAudio = Boolean(ytAudio);
+      const isYouTubeAudio = Boolean(ytAudio);
       let resolvedArtworkUrl: string | null = null;
 
       if (!resolvedAudioUrl) {
@@ -1666,7 +1791,7 @@ async function startServer() {
       }
 
       if (!resolvedAudioUrl) {
-        res.status(404).json({ error: 'Media stream is unavailable for download.' });
+        res.status(404).json({ error: 'Audio stream is unavailable for download.' });
         return;
       }
 
@@ -1681,157 +1806,70 @@ async function startServer() {
           ]
         : ['-user_agent', BROWSER_HEADERS['User-Agent']];
 
-      let ffmpegArgs: string[];
-      if (format === 'mp4') {
-        ffmpegArgs = coverUrl
-          ? [
-              '-hide_banner',
-              '-loglevel',
-              'error',
-              '-loop',
-              '1',
-              '-framerate',
-              '1',
-              '-i',
-              coverUrl,
-              ...uaArgs,
-              '-i',
-              resolvedAudioUrl,
-              '-c:v',
-              'libx264',
-              '-preset',
-              'ultrafast',
-              '-tune',
-              'zerolatency',
-              '-crf',
-              '28',
-              '-g',
-              '4',
-              '-keyint_min',
-              '2',
-              '-vf',
-              'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,format=yuv420p',
-              '-c:a',
-              'aac',
-              '-b:a',
-              '192k',
-              '-ar',
-              '44100',
-              '-ac',
-              '2',
-              '-shortest',
-              '-movflags',
-              'frag_keyframe+empty_moov+default_base_moof',
-              '-f',
-              'mp4',
-              'pipe:1',
-            ]
-          : [
-              '-hide_banner',
-              '-loglevel',
-              'error',
-              '-f',
-              'lavfi',
-              '-i',
-              'color=c=#0B0D14:s=1280x720:r=1',
-              ...uaArgs,
-              '-i',
-              resolvedAudioUrl,
-              '-c:v',
-              'libx264',
-              '-preset',
-              'ultrafast',
-              '-tune',
-              'zerolatency',
-              '-crf',
-              '28',
-              '-g',
-              '4',
-              '-keyint_min',
-              '2',
-              '-pix_fmt',
-              'yuv420p',
-              '-c:a',
-              'aac',
-              '-b:a',
-              '192k',
-              '-ar',
-              '44100',
-              '-ac',
-              '2',
-              '-shortest',
-              '-movflags',
-              'frag_keyframe+empty_moov+default_base_moof',
-              '-f',
-              'mp4',
-              'pipe:1',
-            ];
-      } else {
-        ffmpegArgs = coverUrl
-          ? [
-              '-hide_banner',
-              '-loglevel',
-              'error',
-              ...uaArgs,
-              '-i',
-              resolvedAudioUrl,
-              '-i',
-              coverUrl,
-              '-map',
-              '0:a',
-              '-map',
-              '1:v',
-              '-c:a',
-              'libmp3lame',
-              '-b:a',
-              '192k',
-              '-ar',
-              '44100',
-              '-ac',
-              '2',
-              '-c:v',
-              'mjpeg',
-              '-id3v2_version',
-              '3',
-              '-metadata',
-              `title=${safeTitle}`,
-              '-metadata',
-              `artist=${safeArtist}`,
-              '-metadata:s:v',
-              'title=Album cover',
-              '-metadata:s:v',
-              'comment=Cover (front)',
-              '-f',
-              'mp3',
-              'pipe:1',
-            ]
-          : [
-              '-hide_banner',
-              '-loglevel',
-              'error',
-              ...uaArgs,
-              '-i',
-              resolvedAudioUrl,
-              '-vn',
-              '-acodec',
-              'libmp3lame',
-              '-b:a',
-              '192k',
-              '-ar',
-              '44100',
-              '-ac',
-              '2',
-              '-id3v2_version',
-              '3',
-              '-metadata',
-              `title=${safeTitle}`,
-              '-metadata',
-              `artist=${safeArtist}`,
-              '-f',
-              'mp3',
-              'pipe:1',
-            ];
-      }
+      const ffmpegArgs: string[] = coverUrl
+        ? [
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            ...uaArgs,
+            '-i',
+            resolvedAudioUrl,
+            '-i',
+            coverUrl,
+            '-map',
+            '0:a',
+            '-map',
+            '1:v',
+            '-c:a',
+            'libmp3lame',
+            '-b:a',
+            '192k',
+            '-ar',
+            '44100',
+            '-ac',
+            '2',
+            '-c:v',
+            'mjpeg',
+            '-id3v2_version',
+            '3',
+            '-metadata',
+            `title=${safeTitle}`,
+            '-metadata',
+            `artist=${safeArtist}`,
+            '-metadata:s:v',
+            'title=Album cover',
+            '-metadata:s:v',
+            'comment=Cover (front)',
+            '-f',
+            'mp3',
+            'pipe:1',
+          ]
+        : [
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            ...uaArgs,
+            '-i',
+            resolvedAudioUrl,
+            '-vn',
+            '-acodec',
+            'libmp3lame',
+            '-b:a',
+            '192k',
+            '-ar',
+            '44100',
+            '-ac',
+            '2',
+            '-id3v2_version',
+            '3',
+            '-metadata',
+            `title=${safeTitle}`,
+            '-metadata',
+            `artist=${safeArtist}`,
+            '-f',
+            'mp3',
+            'pipe:1',
+          ];
 
       const ffmpeg = spawn('ffmpeg', ffmpegArgs);
       let headersWritten = false;
@@ -1839,7 +1877,7 @@ async function startServer() {
       const ensureHeaders = () => {
         if (headersWritten || res.headersSent) return;
         headersWritten = true;
-        res.setHeader('Content-Type', format === 'mp4' ? 'video/mp4' : 'audio/mpeg');
+        res.setHeader('Content-Type', 'audio/mpeg');
         res.setHeader(
           'Content-Disposition',
           `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(downloadName)}`

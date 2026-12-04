@@ -90,15 +90,6 @@ export function buildMp3FileName(title: string, artist: string): string {
   return `${safeTitle}.mp3`;
 }
 
-export function buildMp4FileName(title: string, artist: string): string {
-  const safeArtist = sanitizeFilePart(artist || '');
-  const safeTitle = sanitizeFilePart(title || 'Track');
-  if (safeArtist && safeArtist !== 'Offline Vault' && safeArtist !== 'Unknown Artist') {
-    return `${safeArtist} - ${safeTitle}.mp4`;
-  }
-  return `${safeTitle}.mp4`;
-}
-
 export function saveBlobToDeviceDownloads(blob: Blob, fileName: string): void {
   const tempUrl = URL.createObjectURL(blob);
   const anchor = document.createElement('a');

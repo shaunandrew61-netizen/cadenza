@@ -406,36 +406,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="pt-4 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-medium text-white">Default Now Playing Mode</p>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Preferred view when opening the full-screen player.
-            </p>
-          </div>
-          <div className="flex items-center gap-1 p-1 rounded-full bg-[#100D20] border border-white/[0.08] self-start">
-            {(
-              [
-                { id: 'artwork', label: 'Cover Art' },
-                { id: 'video', label: 'Music Video' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => updateSettings({ defaultPlayerView: opt.id })}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap ${
-                  settings.defaultPlayerView === opt.id
-                    ? 'bg-[var(--primary)] text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="pt-4 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
             <p className="text-sm font-medium text-white">Playback Speed</p>
             <p className="text-xs text-slate-400 mt-0.5">Adjust tempo across streams and files.</p>
           </div>

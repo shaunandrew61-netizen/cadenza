@@ -73,7 +73,6 @@ import {
 } from './services/cloudLibrary';
 import {
   buildMp3DownloadUrl,
-  buildTrackDownloadUrl,
   downloadTrackAsMp3Blob,
   fetchHomeCatalogFeeds,
   fetchPersonalizedForYouFeed,
@@ -83,7 +82,6 @@ import {
 } from './services/youtubeApi';
 import {
   buildMp3FileName,
-  buildMp4FileName,
   clearAllLocalTracks,
   deleteLocalTrack,
   exportLocalTrackToDisk,
@@ -759,31 +757,47 @@ function SonaraWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [explicitTasteFeedKey]);
 
+  const forYouRefreshCountRef = useRef<number>(0);
+
   const loadPersonalizedForYou = useCallback(
     async (
       artists: string[],
       genres: string[],
       vibe: ListeningVibeId,
-      extraExcludeIds: string[] = []
+      extraExcludeIds: string[] = [],
+      refreshStep = 0,
+      userTriggered = false
     ) => {
       setIsLoadingForYou(true);
       try {
         const exclude = Array.from(
           new Set([...recentExcludeIdsRef.current.slice(0, 8), ...extraExcludeIds])
         );
-        const feed = await fetchPersonalizedForYouFeed(artists, exclude, genres, vibe);
-        setForYouFeed({
-          recommended: feed.recommended.map(normalizeStoredTrack),
-          spotlightArtist: feed.spotlightArtist,
-          spotlightTracks: feed.spotlightTracks.map(normalizeStoredTrack),
-        });
-      } catch {
-        // Keep previous personalized picks on transient error
+        const feed = await fetchPersonalizedForYouFeed(
+          artists,
+          exclude,
+          genres,
+          vibe,
+          refreshStep
+        );
+        const normalizedRecs = feed.recommended.map(normalizeStoredTrack);
+        const normalizedSpotlight = feed.spotlightTracks.map(normalizeStoredTrack);
+        setForYouFeed((prev) => ({
+          recommended: normalizedRecs.length > 0 ? normalizedRecs : prev.recommended,
+          spotlightArtist:
+            normalizedSpotlight.length > 0 ? feed.spotlightArtist : prev.spotlightArtist,
+          spotlightTracks:
+            normalizedSpotlight.length > 0 ? normalizedSpotlight : prev.spotlightTracks,
+        }));
+      } catch (err) {
+        if (userTriggered) {
+          handleApiError(err, 'Could not refresh personalized picks');
+        }
       } finally {
         setIsLoadingForYou(false);
       }
     },
-    []
+    [handleApiError]
   );
 
   useEffect(() => {
@@ -796,6 +810,7 @@ function SonaraWorkspace() {
   }, [tasteProfile.signatureKey, loadPersonalizedForYou]);
 
   const handleRefreshForYou = useCallback(() => {
+    forYouRefreshCountRef.current += 1;
     const currentlyShownIds = forYouFeed.recommended
       .slice(0, 8)
       .map((t) => t.youtubeVideoId)
@@ -804,7 +819,9 @@ function SonaraWorkspace() {
       tasteProfile.topArtists,
       tasteProfile.preferredGenres,
       tasteProfile.listeningVibe,
-      currentlyShownIds
+      currentlyShownIds,
+      forYouRefreshCountRef.current,
+      true
     );
   }, [
     forYouFeed.recommended,
@@ -1143,7 +1160,7 @@ function SonaraWorkspace() {
     }
   };
 
-  // Export any track directly to device Downloads folder as .mp3 or .mp4
+  // Export any track directly to device Downloads folder as .mp3
   const handleSaveMp3ToDevice = async (track: UnifiedTrack) => {
     if (track.localBlobKey) {
       await exportLocalTrackToDisk(track.localBlobKey);
@@ -1177,26 +1194,6 @@ function SonaraWorkspace() {
       document.body.removeChild(anchor);
       pushToast('Downloading .MP3 file', `${normalized.title} · ${normalized.artist}`, 'success');
     }
-  };
-
-  const handleSaveMp4ToDevice = (track: UnifiedTrack) => {
-    if (!track.youtubeVideoId) {
-      pushToast('MP4 unavailable', 'Video stream is only available for catalog songs.', 'error');
-      return;
-    }
-    const normalized = normalizeStoredTrack(track);
-    const anchor = document.createElement('a');
-    anchor.href = buildTrackDownloadUrl(
-      track.youtubeVideoId,
-      normalized.title,
-      normalized.artist,
-      'mp4'
-    );
-    anchor.download = buildMp4FileName(normalized.title, normalized.artist);
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    pushToast('Downloading .MP4 video', `${normalized.title} · ${normalized.artist}`, 'success');
   };
 
   // Create / Edit Playlist (Cloud Firestore when signed in, Scoped Local IndexedDB otherwise)
@@ -2332,7 +2329,6 @@ function SonaraWorkspace() {
                     setConfirmAction({ type: 'remove-download', track })
                   }
                   onExportLocal={handleExportLocal}
-                  onSaveMp4ToDevice={handleSaveMp4ToDevice}
                   onUpdateLocalMetadata={handleUpdateLocalMeta}
                   onDownloadTrack={handleDownloadTrack}
                 />
@@ -2426,7 +2422,6 @@ function SonaraWorkspace() {
         onToggleCurrentLike={() => currentTrack && handleToggleLike(currentTrack)}
         onDownloadCurrentTrack={() => currentTrack && handleDownloadTrack(currentTrack)}
         onSaveMp3ToDevice={handleSaveMp3ToDevice}
-        onSaveMp4ToDevice={handleSaveMp4ToDevice}
         onAddTrackToPlaylist={(track) => setTrackForPlaylistPicker(track)}
         onOpenArtist={(name) => handleOpenArtist(name)}
       />
