@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, Flame, Globe, Server, ShieldCheck, X } from 'lucide-react';
+import { Check, Copy, Flame, Globe, Search, Server, ShieldCheck, X } from 'lucide-react';
 import { getPublicAppUrl } from '../utils/publicUrl';
 
 interface HostingGuideModalProps {
@@ -7,7 +7,7 @@ interface HostingGuideModalProps {
   onClose: () => void;
 }
 
-type HostingProviderTab = 'render' | 'fly' | 'firebase';
+type HostingProviderTab = 'render' | 'fly' | 'firebase' | 'seo';
 
 export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onClose }) => {
   const [providerTab, setProviderTab] = useState<HostingProviderTab>('render');
@@ -34,13 +34,20 @@ export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onCl
   };
 
   const currentPublicUrl = getPublicAppUrl();
+  const seoOrigin = currentPublicUrl.includes('run.app')
+    ? 'https://cadenza.onrender.com'
+    : currentPublicUrl.replace(/\/+$/, '');
   const targetSubdomain =
     providerTab === 'render'
       ? 'https://cadenza.onrender.com'
       : providerTab === 'fly'
       ? 'https://cadenza.fly.dev'
-      : 'https://cadenza-app.web.app';
-  const targetHostOnly = targetSubdomain.replace(/^https?:\/\//, '');
+      : providerTab === 'firebase'
+      ? 'https://cadenza-app.web.app'
+      : `${seoOrigin}/sitemap.xml`;
+  const targetHostOnly = (
+    providerTab === 'seo' ? seoOrigin : targetSubdomain
+  ).replace(/^https?:\/\//, '');
 
   return (
     <div
@@ -112,7 +119,7 @@ export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onCl
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#080713] border border-white/[0.06]">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-2xl bg-[#080713] border border-white/[0.06]">
           <button
             type="button"
             onClick={() => setProviderTab('render')}
@@ -148,6 +155,18 @@ export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onCl
           >
             <Flame className="w-3.5 h-3.5 shrink-0" />
             <span>Firebase</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setProviderTab('seo')}
+            className={`min-h-[36px] px-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+              providerTab === 'seo'
+                ? 'bg-gradient-to-r from-[#8A2BE2] to-[#D946EF] text-white'
+                : 'text-[#A9A5C7] hover:text-white'
+            }`}
+          >
+            <Search className="w-3.5 h-3.5 shrink-0" />
+            <span>Google SEO</span>
           </button>
         </div>
 
@@ -228,7 +247,7 @@ export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onCl
               and run <code className="font-mono text-[#F8F9FF]">fly deploy</code>.
             </p>
           </div>
-        ) : (
+        ) : providerTab === 'firebase' ? (
           <div className="space-y-3 text-xs text-[#A9A5C7] leading-relaxed bg-[#17132B] rounded-2xl p-4 border border-white/[0.06]">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-[#F8F9FF]">Target URL</span>
@@ -300,6 +319,62 @@ export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onCl
                 )}
               </button>
             </div>
+          </div>
+        ) : (
+          <div className="space-y-3 text-xs text-[#A9A5C7] leading-relaxed bg-[#17132B] rounded-2xl p-4 border border-white/[0.06]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#F8F9FF]">Sitemap URL</span>
+              <button
+                type="button"
+                onClick={() => copySnippet('target-url', targetSubdomain)}
+                className="font-mono text-[11px] text-[#38BDF8] hover:underline inline-flex items-center gap-1 truncate max-w-[230px]"
+              >
+                <span className="truncate">{targetSubdomain}</span>
+                {copiedKey === 'target-url' ? (
+                  <Check className="w-3 h-3 text-emerald-400 shrink-0" />
+                ) : (
+                  <Copy className="w-3 h-3 shrink-0" />
+                )}
+              </button>
+            </div>
+            <p>
+              1. Push these SEO updates to GitHub and redeploy on Render so{' '}
+              <code className="font-mono text-[#F8F9FF]">/sitemap.xml</code>,{' '}
+              <code className="font-mono text-[#F8F9FF]">/robots.txt</code>, and structured metadata
+              are live.
+            </p>
+            <p>
+              2. Open <strong className="text-[#F8F9FF]">search.google.com/search-console</strong>,
+              choose <strong className="text-[#F8F9FF]">URL prefix</strong>, and enter{' '}
+              <strong className="text-[#F8F9FF]">{seoOrigin}</strong>. Pick{' '}
+              <strong className="text-[#F8F9FF]">HTML tag</strong> verification and paste just the{' '}
+              <code className="font-mono text-[#F8F9FF]">content</code> value into Render →{' '}
+              <strong className="text-[#F8F9FF]">Environment</strong> as:
+            </p>
+            <div className="rounded-xl bg-[#080713] border border-white/[0.07] p-2.5 flex items-center justify-between gap-2">
+              <code className="font-mono text-[11px] text-[#F8F9FF] truncate">
+                GOOGLE_SITE_VERIFICATION
+              </code>
+              <button
+                type="button"
+                onClick={() => copySnippet('gsc-env', 'GOOGLE_SITE_VERIFICATION')}
+                aria-label="Copy Google verification env var name"
+                className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/12 text-[#A9A5C7] hover:text-white shrink-0"
+              >
+                {copiedKey === 'gsc-env' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+            <p>
+              3. Click <strong className="text-[#F8F9FF]">Verify</strong> in Google Search Console,
+              submit <code className="font-mono text-[#F8F9FF]">sitemap.xml</code> under{' '}
+              <strong className="text-[#F8F9FF]">Sitemaps</strong>, and click{' '}
+              <strong className="text-[#F8F9FF]">Request Indexing</strong> (Bing Webmaster Tools
+              can import directly from Google Search Console).
+            </p>
           </div>
         )}
 

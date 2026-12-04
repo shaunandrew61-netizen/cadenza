@@ -1928,6 +1928,102 @@ async function startServer() {
     next();
   });
 
+  const resolvePublicOrigin = (req: express.Request): string => {
+    const configured = (process.env.VITE_PUBLIC_APP_URL || '').trim();
+    if (configured) {
+      try {
+        const parsed = new URL(configured);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          return parsed.origin;
+        }
+      } catch {
+        // Fall through
+      }
+    }
+
+    const rawHost = (req.get('x-forwarded-host') || req.get('host') || '')
+      .split(',')[0]
+      .trim();
+    const rawProto = (req.get('x-forwarded-proto') || req.protocol || 'https')
+      .split(',')[0]
+      .trim();
+
+    if (rawHost && !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawHost)) {
+      const safeProto = rawProto === 'http' ? 'http' : 'https';
+      return `${safeProto}://${rawHost}`;
+    }
+
+    const appUrl = (process.env.APP_URL || '').trim();
+    if (appUrl) {
+      try {
+        const parsed = new URL(appUrl);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          return parsed.origin;
+        }
+      } catch {
+        // Fall through
+      }
+    }
+
+    return rawHost ? `${rawProto}://${rawHost}` : 'https://cadenza.onrender.com';
+  };
+
+  const escapeXml = (value: string): string =>
+    value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+
+  const applySeoHtmlTransforms = (html: string, req: express.Request): string => {
+    const origin = resolvePublicOrigin(req);
+    let output = html
+      .replace(/https:\/\/cadenza\.onrender\.com/g, origin)
+      .replace(
+        /(property="og:image"\s+content="|name="twitter:image"\s+content=")\/sonara-icon-512-v2\.png(")/g,
+        `$1${origin}/sonara-icon-512-v2.png$2`
+      );
+
+    const verificationToken = (process.env.GOOGLE_SITE_VERIFICATION || '').trim();
+    if (
+      /^[A-Za-z0-9_-]{6,128}$/.test(verificationToken) &&
+      !output.includes('name="google-site-verification"')
+    ) {
+      output = output.replace(
+        '</head>',
+        `    <meta name="google-site-verification" content="${verificationToken}" />\n  </head>`
+      );
+    }
+
+    return output;
+  };
+
+  app.get('/robots.txt', (req, res) => {
+    const origin = resolvePublicOrigin(req);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`);
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    const origin = escapeXml(resolvePublicOrigin(req));
+    const lastMod = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+        `  <url>\n` +
+        `    <loc>${origin}/</loc>\n` +
+        `    <lastmod>${lastMod}</lastmod>\n` +
+        `    <changefreq>daily</changefreq>\n` +
+        `    <priority>1.0</priority>\n` +
+        `  </url>\n` +
+        `</urlset>\n`
+    );
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },
@@ -2073,6 +2169,21 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(import.meta.dirname, 'dist');
+    const distIndexPath = path.join(distPath, 'index.html');
+    const sendSeoIndexHtml = (req: express.Request, res: express.Response) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      try {
+        const rawHtml = fs.readFileSync(distIndexPath, 'utf8');
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.send(applySeoHtmlTransforms(rawHtml, req));
+      } catch {
+        res.sendFile(distIndexPath);
+      }
+    };
+
+    app.get(['/', '/index.html'], sendSeoIndexHtml);
     app.get('/service-worker.js', (_req, res) => {
       res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -2085,6 +2196,7 @@ async function startServer() {
     });
     app.use(
       express.static(distPath, {
+        index: false,
         setHeaders: (res, filePath) => {
           const normalized = filePath.replace(/\\/g, '/');
           if (
@@ -2104,12 +2216,7 @@ async function startServer() {
         },
       })
     );
-    app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.setHeader('Pragma', 'no-cache');
-      res.setHeader('Expires', '0');
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
+    app.get('*', sendSeoIndexHtml);
   }
 
   app.listen(PORT, '0.0.0.0', () => {

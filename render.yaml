@@ -14,3 +14,5 @@ services:
         sync: false
       - key: VITE_PUBLIC_APP_URL
         sync: false
+      - key: GOOGLE_SITE_VERIFICATION
+        sync: false
