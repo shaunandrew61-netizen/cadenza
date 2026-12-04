@@ -1985,13 +1985,18 @@ async function startServer() {
         `$1${origin}/sonara-icon-512-v2.png$2`
       );
 
-    const verificationToken = (process.env.GOOGLE_SITE_VERIFICATION || '').trim();
+    const rawVerification = (process.env.GOOGLE_SITE_VERIFICATION || '').trim();
+    const contentMatch = rawVerification.match(/content=["']([^"']+)["']/i);
+    const verificationToken = (contentMatch ? contentMatch[1] : rawVerification)
+      .replace(/^["']|["']$/g, '')
+      .trim();
+
     if (
-      /^[A-Za-z0-9_-]{6,128}$/.test(verificationToken) &&
+      /^[A-Za-z0-9._-]{6,128}$/.test(verificationToken) &&
       !output.includes('name="google-site-verification"')
     ) {
       output = output.replace(
-        '</head>',
+        /<\/head>/i,
         `    <meta name="google-site-verification" content="${verificationToken}" />\n  </head>`
       );
     }

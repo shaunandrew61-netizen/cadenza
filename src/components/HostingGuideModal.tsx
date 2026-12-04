@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, Flame, Globe, Search, Server, ShieldCheck, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, Flame, Globe, Search, Server, ShieldCheck, X } from 'lucide-react';
 import { getPublicAppUrl } from '../utils/publicUrl';
 
 interface HostingGuideModalProps {
@@ -371,10 +371,26 @@ export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onCl
             <p>
               3. Click <strong className="text-[#F8F9FF]">Verify</strong> in Google Search Console,
               submit <code className="font-mono text-[#F8F9FF]">sitemap.xml</code> under{' '}
-              <strong className="text-[#F8F9FF]">Sitemaps</strong>, and click{' '}
-              <strong className="text-[#F8F9FF]">Request Indexing</strong> (Bing Webmaster Tools
-              can import directly from Google Search Console).
+              <strong className="text-[#F8F9FF]">Sitemaps</strong>, and use{' '}
+              <strong className="text-[#F8F9FF]">URL Inspection → Request Indexing</strong> for{' '}
+              <code className="font-mono text-[#F8F9FF]">{seoOrigin}</code>.
             </p>
+            <div className="pt-1 flex flex-wrap items-center gap-2">
+              <a
+                href={`https://www.google.com/search?q=${encodeURIComponent(`site:${seoOrigin.replace(/^https?:\/\//, '')}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 rounded-xl bg-white/[0.08] hover:bg-white/14 text-[11px] font-semibold text-[#F8F9FF] inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Search className="w-3.5 h-3.5 text-[#38BDF8]" />
+                <span>Check Google Index (site:)</span>
+                <ExternalLink className="w-3 h-3 text-[#A9A5C7]" />
+              </a>
+              <span className="text-[11px] text-[#A9A5C7]">
+                Note: New domains appear under <code className="font-mono text-[#F8F9FF]">site:</code>{' '}
+                within hours to days before ranking on generic searches.
+              </span>
+            </div>
           </div>
         )}
 
