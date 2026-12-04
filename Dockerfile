@@ -7,7 +7,8 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY package.json ./
-RUN npm install --no-audit --no-fund
+RUN npm install --no-audit --no-fund --legacy-peer-deps \
+  && npm cache clean --force
 
 COPY . .
 
