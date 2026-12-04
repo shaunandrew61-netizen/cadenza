@@ -1,0 +1,235 @@
+import React, { useEffect, useState } from 'react';
+import { Check, Copy, Globe, Server, ShieldCheck, X } from 'lucide-react';
+import { getPublicAppUrl } from '../utils/publicUrl';
+
+interface HostingGuideModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+type HostingProviderTab = 'render' | 'fly';
+
+export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onClose }) => {
+  const [providerTab, setProviderTab] = useState<HostingProviderTab>('render');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setCopiedKey(null);
+    }
+  }, [open]);
+
+  if (!open) return null;
+
+  const copySnippet = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+    } catch {
+      // Ignore clipboard errors
+    }
+  };
+
+  const currentPublicUrl = getPublicAppUrl();
+  const targetSubdomain =
+    providerTab === 'render' ? 'https://cadenza.onrender.com' : 'https://cadenza.fly.dev';
+
+  return (
+    <div
+      className="fixed inset-0 z-[115] flex items-end sm:items-center justify-center bg-[#080713]/80 backdrop-blur-md p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cadenza-hosting-title"
+      onClick={onClose}
+    >
+      <div
+        className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[#100D20] border border-[#8A2BE2]/25 shadow-2xl p-6 sm:p-7 space-y-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="w-10 h-10 rounded-xl bg-[var(--accent)] text-[var(--primary)] flex items-center justify-center shrink-0">
+              <Globe className="w-5 h-5" />
+            </span>
+            <div>
+              <h2
+                id="cadenza-hosting-title"
+                className="font-display text-lg font-bold text-[#F8F9FF]"
+              >
+                Free Cadenza Subdomain Setup
+              </h2>
+              <p className="text-xs text-[#A9A5C7] mt-0.5">
+                Deploy the full app + audio API to a clean cadenza URL
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close hosting setup guide"
+            className="w-9 h-9 rounded-full flex items-center justify-center text-[#A9A5C7] hover:text-white hover:bg-white/10 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="rounded-2xl bg-[#17132B] border border-white/[0.06] p-4 space-y-2">
+          <p className="text-xs text-[#A9A5C7] leading-relaxed">
+            The default AI Studio shared URL is platform-assigned and cannot be renamed directly.
+            Your project is pre-configured with a production container and blueprint so you can
+            publish on a free subdomain instead.
+          </p>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <span className="text-[11px] font-mono text-[#D946EF] truncate">
+              {currentPublicUrl}
+            </span>
+            <button
+              type="button"
+              onClick={() => copySnippet('current-url', currentPublicUrl)}
+              className="px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/14 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 shrink-0 transition-colors"
+            >
+              {copiedKey === 'current-url' ? (
+                <>
+                  <Check className="w-3 h-3 text-emerald-400" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3 text-[#D946EF]" />
+                  <span>Copy Current URL</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#080713] border border-white/[0.06]">
+          <button
+            type="button"
+            onClick={() => setProviderTab('render')}
+            className={`min-h-[36px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              providerTab === 'render'
+                ? 'bg-gradient-to-r from-[#8A2BE2] to-[#D946EF] text-white'
+                : 'text-[#A9A5C7] hover:text-white'
+            }`}
+          >
+            <Server className="w-3.5 h-3.5" />
+            <span>Render (Recommended)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setProviderTab('fly')}
+            className={`min-h-[36px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              providerTab === 'fly'
+                ? 'bg-gradient-to-r from-[#8A2BE2] to-[#D946EF] text-white'
+                : 'text-[#A9A5C7] hover:text-white'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>Fly.io</span>
+          </button>
+        </div>
+
+        {providerTab === 'render' ? (
+          <div className="space-y-3 text-xs text-[#A9A5C7] leading-relaxed bg-[#17132B] rounded-2xl p-4 border border-white/[0.06]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#F8F9FF]">Target URL</span>
+              <button
+                type="button"
+                onClick={() => copySnippet('target-url', targetSubdomain)}
+                className="font-mono text-[11px] text-[#38BDF8] hover:underline inline-flex items-center gap-1"
+              >
+                <span>{targetSubdomain}</span>
+                {copiedKey === 'target-url' ? (
+                  <Check className="w-3 h-3 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+              </button>
+            </div>
+            <p>
+              1. Export your project to a GitHub repository and open{' '}
+              <strong className="text-[#F8F9FF]">dashboard.render.com</strong>.
+            </p>
+            <p>
+              2. Choose <strong className="text-[#F8F9FF]">New + → Blueprint</strong> and select
+              your repository—the included configuration automatically sets the service name to{' '}
+              <strong className="text-[#F8F9FF]">cadenza</strong>, Node + audio tools, and the free
+              plan.
+            </p>
+            <p>
+              3. When prompted, paste your <strong className="text-[#F8F9FF]">GEMINI_API_KEY</strong>{' '}
+              and deploy to launch at <strong className="text-[#F8F9FF]">cadenza.onrender.com</strong>{' '}
+              (or a unique cadenza prefix if already taken).
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3 text-xs text-[#A9A5C7] leading-relaxed bg-[#17132B] rounded-2xl p-4 border border-white/[0.06]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#F8F9FF]">Target URL</span>
+              <button
+                type="button"
+                onClick={() => copySnippet('target-url', targetSubdomain)}
+                className="font-mono text-[11px] text-[#38BDF8] hover:underline inline-flex items-center gap-1"
+              >
+                <span>{targetSubdomain}</span>
+                {copiedKey === 'target-url' ? (
+                  <Check className="w-3 h-3 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+              </button>
+            </div>
+            <p>
+              1. Download your project folder and install the Fly CLI (
+              <strong className="text-[#F8F9FF]">flyctl</strong>).
+            </p>
+            <div className="rounded-xl bg-[#080713] border border-white/[0.07] p-2.5 flex items-center justify-between gap-2">
+              <code className="font-mono text-[11px] text-[#F8F9FF] truncate">
+                fly launch --copy-config --no-deploy
+              </code>
+              <button
+                type="button"
+                onClick={() => copySnippet('fly-cmd', 'fly launch --copy-config --no-deploy')}
+                aria-label="Copy Fly launch command"
+                className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/12 text-[#A9A5C7] hover:text-white shrink-0"
+              >
+                {copiedKey === 'fly-cmd' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+            <p>
+              2. Set your API secret with{' '}
+              <code className="font-mono text-[#F8F9FF]">fly secrets set GEMINI_API_KEY=...</code>{' '}
+              and run <code className="font-mono text-[#F8F9FF]">fly deploy</code>.
+            </p>
+          </div>
+        )}
+
+        <div className="rounded-2xl bg-[#080713] border border-white/[0.07] p-3.5 flex items-start gap-2.5">
+          <ShieldCheck className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" />
+          <p className="text-[11px] text-[#A9A5C7] leading-relaxed">
+            If you use Firebase sign-in on the new URL, add your deployed subdomain (for example{' '}
+            <span className="font-mono text-[#F8F9FF]">cadenza.onrender.com</span>) under Firebase
+            Console → Authentication → Settings → Authorized domains.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full min-h-[42px] rounded-full bg-gradient-to-r from-[#8A2BE2] to-[#D946EF] text-white text-xs font-semibold hover:opacity-95 transition-opacity"
+        >
+          Done
+        </button>
+      </div>
+    </div>
+  );
+};

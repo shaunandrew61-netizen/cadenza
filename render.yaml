@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: cadenza
+    runtime: docker
+    plan: free
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: VITE_PUBLIC_APP_URL
+        sync: false

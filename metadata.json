@@ -1,0 +1,8 @@
+{
+  "name": "Remix VeloTune",
+  "description": "Material 3 YouTube Music and local offline audio player with unified playback queue, dynamic album-art theming, playlists, and liked music.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
