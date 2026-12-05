@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Disc3 } from 'lucide-react';
 import { VISUAL_ASSETS } from '../constants/assets';
+import { sanitizeDisplayUrl } from '../utils/security';
 
 interface ArtworkImageProps {
   src?: string;
@@ -9,11 +10,22 @@ interface ArtworkImageProps {
 }
 
 export const ArtworkImage: React.FC<ArtworkImageProps> = ({ src, alt, className = '' }) => {
-  const [imgSrc, setImgSrc] = useState<string>(src || VISUAL_ASSETS.defaultLocalCover);
+  const safeInitial = sanitizeDisplayUrl(src, VISUAL_ASSETS.defaultLocalCover, {
+    allowRelative: true,
+    allowSafeDataImage: true,
+    allowBlob: true,
+  });
+  const [imgSrc, setImgSrc] = useState<string>(safeInitial);
   const [failedCompletely, setFailedCompletely] = useState<boolean>(false);
 
   useEffect(() => {
-    setImgSrc(src || VISUAL_ASSETS.defaultLocalCover);
+    setImgSrc(
+      sanitizeDisplayUrl(src, VISUAL_ASSETS.defaultLocalCover, {
+        allowRelative: true,
+        allowSafeDataImage: true,
+        allowBlob: true,
+      })
+    );
     setFailedCompletely(false);
   }, [src]);
 

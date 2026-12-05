@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { fetchArtistsMetadata, getCachedArtistPortrait } from '../services/youtubeApi';
+import { sanitizeDisplayUrl } from '../utils/security';
 
 interface ArtistAvatarProps {
   name: string;
@@ -39,14 +40,18 @@ export const ArtistAvatar: React.FC<ArtistAvatarProps> = ({
   src,
   className = 'w-14 h-14 rounded-full',
 }) => {
-  const [resolvedUrl, setResolvedUrl] = useState<string | undefined>(
-    () => src || getCachedArtistPortrait(name)
-  );
+  const [resolvedUrl, setResolvedUrl] = useState<string | undefined>(() => {
+    const candidate = src || getCachedArtistPortrait(name);
+    return sanitizeDisplayUrl(candidate, '', { allowRelative: true, allowSafeDataImage: true }) || undefined;
+  });
   const [failed, setFailed] = useState<boolean>(false);
 
   useEffect(() => {
     setFailed(false);
-    const immediate = src || getCachedArtistPortrait(name);
+    const immediate = sanitizeDisplayUrl(src || getCachedArtistPortrait(name), '', {
+      allowRelative: true,
+      allowSafeDataImage: true,
+    });
     if (immediate) {
       setResolvedUrl(immediate);
       return;
@@ -55,7 +60,10 @@ export const ArtistAvatar: React.FC<ArtistAvatarProps> = ({
     let cancelled = false;
     fetchArtistsMetadata([name]).then((map) => {
       if (cancelled) return;
-      const found = map[name.trim().toLowerCase()];
+      const found = sanitizeDisplayUrl(map[name.trim().toLowerCase()], '', {
+        allowRelative: true,
+        allowSafeDataImage: true,
+      });
       if (found) setResolvedUrl(found);
     });
 

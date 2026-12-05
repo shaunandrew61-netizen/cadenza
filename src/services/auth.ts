@@ -9,6 +9,7 @@ import {
 } from 'firebase/auth';
 import { auth } from './firebase';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { safeJsonParse, sanitizeHexColor } from '../utils/security';
 
 export const PROFILE_AVATAR_COLORS = [
   '#f43f5e',
@@ -72,26 +73,34 @@ export function loadLocalProfiles(): LocalListenerProfile[] {
   try {
     const raw = localStorage.getItem(LOCAL_PROFILES_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
+    const parsed = safeJsonParse<unknown[]>(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .filter(
-        (item) =>
+      .filter((item): item is Record<string, unknown> => {
+        return Boolean(
           item &&
-          typeof item.id === 'string' &&
-          typeof item.displayName === 'string' &&
-          item.displayName.trim().length > 0
-      )
-      .map((item) => ({
-        id: item.id,
-        displayName: item.displayName.trim().slice(0, 60),
-        handle: buildHandleFromName(item.handle || item.displayName, 'listener'),
-        avatarColor:
-          typeof item.avatarColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(item.avatarColor)
-            ? item.avatarColor
-            : pickAvatarColor(item.displayName),
-        createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
-      }));
+            typeof item === 'object' &&
+            typeof (item as Record<string, unknown>).id === 'string' &&
+            typeof (item as Record<string, unknown>).displayName === 'string' &&
+            String((item as Record<string, unknown>).displayName).trim().length > 0
+        );
+      })
+      .map((item) => {
+        const displayName = String(item.displayName).trim().slice(0, 60);
+        return {
+          id: String(item.id).slice(0, 64),
+          displayName,
+          handle: buildHandleFromName(
+            typeof item.handle === 'string' ? item.handle : displayName,
+            'listener'
+          ),
+          avatarColor: sanitizeHexColor(item.avatarColor, pickAvatarColor(displayName)),
+          createdAt:
+            typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+              ? item.createdAt
+              : Date.now(),
+        };
+      });
   } catch {
     return [];
   }
@@ -107,7 +116,20 @@ function saveLocalProfiles(profiles: LocalListenerProfile[]): void {
 
 export function getActiveLocalProfile(): LocalListenerProfile | null {
   try {
-    const activeId = localStorage.getItem(ACTIVE_LOCAL_PROFILE_KEY);
+    let activeId: string | null = null;
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      activeId = window.sessionStorage.getItem(ACTIVE_LOCAL_PROFILE_KEY);
+      if (!activeId) {
+        const legacyId = window.localStorage?.getItem(ACTIVE_LOCAL_PROFILE_KEY) || null;
+        if (legacyId) {
+          window.sessionStorage.setItem(ACTIVE_LOCAL_PROFILE_KEY, legacyId);
+          window.localStorage.removeItem(ACTIVE_LOCAL_PROFILE_KEY);
+          activeId = legacyId;
+        }
+      } else {
+        window.localStorage?.removeItem(ACTIVE_LOCAL_PROFILE_KEY);
+      }
+    }
     if (!activeId) return null;
     const profiles = loadLocalProfiles();
     return profiles.find((p) => p.id === activeId) || null;
@@ -118,11 +140,14 @@ export function getActiveLocalProfile(): LocalListenerProfile | null {
 
 export function setActiveLocalProfileId(profileId: string | null): void {
   try {
-    if (profileId) {
-      localStorage.setItem(ACTIVE_LOCAL_PROFILE_KEY, profileId);
-    } else {
-      localStorage.removeItem(ACTIVE_LOCAL_PROFILE_KEY);
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      if (profileId) {
+        window.sessionStorage.setItem(ACTIVE_LOCAL_PROFILE_KEY, profileId);
+      } else {
+        window.sessionStorage.removeItem(ACTIVE_LOCAL_PROFILE_KEY);
+      }
     }
+    window.localStorage?.removeItem(ACTIVE_LOCAL_PROFILE_KEY);
   } catch {
     // Ignore storage errors
   }
@@ -204,12 +229,15 @@ export function ensureAutoDeviceLogin(): {
   const profile = createLocalProfile('Listener', PROFILE_AVATAR_COLORS[2]);
   try {
     const guestTasteRaw =
-      localStorage.getItem('sonara_taste_prefs_v1') ||
-      localStorage.getItem('velotune_taste_prefs_v1');
+      window.sessionStorage?.getItem('sonara_taste_prefs_v1') ||
+      window.localStorage?.getItem('sonara_taste_prefs_v1') ||
+      window.localStorage?.getItem('velotune_taste_prefs_v1');
     const scopedTasteKey = `sonara_taste_prefs_v1_${profile.id}`;
-    if (guestTasteRaw && !localStorage.getItem(scopedTasteKey)) {
-      localStorage.setItem(scopedTasteKey, guestTasteRaw);
+    if (guestTasteRaw && window.sessionStorage && !window.sessionStorage.getItem(scopedTasteKey)) {
+      window.sessionStorage.setItem(scopedTasteKey, guestTasteRaw);
     }
+    window.localStorage?.removeItem('sonara_taste_prefs_v1');
+    window.localStorage?.removeItem('velotune_taste_prefs_v1');
   } catch {
     // Ignore storage access issues
   }

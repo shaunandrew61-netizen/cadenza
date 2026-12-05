@@ -8,6 +8,7 @@ import {
   UserPlaylist,
 } from '../types/music';
 import { VISUAL_ASSETS } from '../constants/assets';
+import { sanitizeDisplayUrl } from '../utils/security';
 
 // Public Server-Side Music Catalog Endpoints (Zero Google OAuth Coupling)
 export async function fetchPublicTrendingMusic(): Promise<UnifiedTrack[]> {
@@ -119,7 +120,8 @@ export async function fetchArtistsMetadata(names: string[]): Promise<Record<stri
         const data = await res.json();
         const map = (data?.artists || {}) as Record<string, string>;
         for (const [k, url] of Object.entries(map)) {
-          if (url) artistPortraitMemoryCache.set(k.toLowerCase(), url);
+          const safeUrl = sanitizeDisplayUrl(url, '', { allowRelative: false });
+          if (safeUrl) artistPortraitMemoryCache.set(k.toLowerCase(), safeUrl);
         }
       }
     } catch {
@@ -150,12 +152,16 @@ export async function searchCatalogArtists(
   if (!res.ok) return [];
   const data = await res.json();
   const artists = (Array.isArray(data?.artists) ? data.artists : []) as ArtistCatalogItem[];
-  for (const item of artists) {
-    if (item.name && item.imageUrl) {
-      artistPortraitMemoryCache.set(item.name.toLowerCase(), item.imageUrl);
+  return artists.map((item) => {
+    const safeUrl = sanitizeDisplayUrl(item.imageUrl, '', { allowRelative: false });
+    if (item.name && safeUrl) {
+      artistPortraitMemoryCache.set(item.name.toLowerCase(), safeUrl);
     }
-  }
-  return artists;
+    return {
+      ...item,
+      imageUrl: safeUrl || undefined,
+    };
+  });
 }
 
 export async function fetchTrackLyrics(
@@ -183,26 +189,21 @@ export async function fetchTrackLyrics(
   };
 }
 
-export function buildTrackDownloadUrl(
-  videoId: string,
-  title: string,
-  artist: string
-): string {
-  const params = new URLSearchParams({
-    videoId: videoId.trim(),
-    title: title.trim(),
-    artist: artist.trim(),
-    format: 'mp3',
-  });
-  return `/api/music/download?${params.toString()}`;
-}
-
 export function buildMp3DownloadUrl(
   videoId: string,
   title: string,
   artist: string
 ): string {
-  return buildTrackDownloadUrl(videoId, title, artist);
+  const cleanId = videoId.trim();
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(cleanId)) {
+    throw new Error('Invalid track identifier for MP3 download');
+  }
+  const params = new URLSearchParams({
+    videoId: cleanId,
+    title: title.trim().slice(0, 120),
+    artist: artist.trim().slice(0, 80),
+  });
+  return `/api/music/download?${params.toString()}`;
 }
 
 export async function downloadTrackAsMp3Blob(

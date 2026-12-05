@@ -55,10 +55,12 @@ service cloud.firestore {
         data.keys().hasOnly(['uid', 'email', 'onboardingCompleted', 'listeningVibe', 'preferredGenres', 'updatedAt']) &&
         data.uid is string && data.uid == request.auth.uid && data.uid == userId &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        (!('email' in request.auth.token) || request.auth.token.email == null || data.email == request.auth.token.email) &&
         data.onboardingCompleted is bool &&
         data.listeningVibe in ['upbeat-hits', 'late-night-chill', 'deep-discovery', 'focus-flow'] &&
         data.preferredGenres is list && data.preferredGenres.size() <= 12 &&
-        (data.preferredGenres.size() == 0 || (data.preferredGenres[0] is string && data.preferredGenres[0].size() <= 40)) &&
+        (data.preferredGenres.size() == 0 || (data.preferredGenres[0] is string && data.preferredGenres[0].size() >= 1 && data.preferredGenres[0].size() <= 40)) &&
         data.updatedAt is timestamp;
     }
 
@@ -68,7 +70,7 @@ service cloud.firestore {
         data.id is string && data.id == artistId && isValidId(data.id) &&
         data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
-        data.imageUrl is string && data.imageUrl.size() <= 512 &&
+        data.imageUrl is string && data.imageUrl.size() <= 512 && data.imageUrl.matches('^$|^https://.*$') &&
         data.genreTag is string && data.genreTag.size() <= 48 &&
         data.addedAt is timestamp;
     }
@@ -80,11 +82,12 @@ service cloud.firestore {
         data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId &&
         data.source in ['youtube', 'local'] &&
         data.youtubeVideoId is string && data.youtubeVideoId.size() <= 32 &&
+        data.youtubeVideoId.matches('^$|^[a-zA-Z0-9_\\-]{6,32}$') &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
         data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 140 &&
         data.albumOrChannel is string && data.albumOrChannel.size() <= 140 &&
         (data.durationSeconds is int || data.durationSeconds is float) && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
-        data.thumbnailUrl is string && data.thumbnailUrl.size() <= 512 &&
+        data.thumbnailUrl is string && data.thumbnailUrl.size() <= 512 && data.thumbnailUrl.matches('^$|^https://.*$') &&
         data.likedAt is timestamp;
     }
 
@@ -95,7 +98,7 @@ service cloud.firestore {
         data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
         data.description is string && data.description.size() <= 400 &&
-        data.thumbnailUrl is string && data.thumbnailUrl.size() <= 512 &&
+        data.thumbnailUrl is string && data.thumbnailUrl.size() <= 512 && data.thumbnailUrl.matches('^$|^https://.*$') &&
         data.itemCount is int && data.itemCount >= 0 && data.itemCount <= 5000 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -109,11 +112,12 @@ service cloud.firestore {
         data.playlistId is string && data.playlistId == playlistId && isValidId(data.playlistId) &&
         data.source in ['youtube', 'local'] &&
         data.youtubeVideoId is string && data.youtubeVideoId.size() <= 32 &&
+        data.youtubeVideoId.matches('^$|^[a-zA-Z0-9_\\-]{6,32}$') &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
         data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 140 &&
         data.albumOrChannel is string && data.albumOrChannel.size() <= 140 &&
         (data.durationSeconds is int || data.durationSeconds is float) && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
-        data.thumbnailUrl is string && data.thumbnailUrl.size() <= 512 &&
+        data.thumbnailUrl is string && data.thumbnailUrl.size() <= 512 && data.thumbnailUrl.matches('^$|^https://.*$') &&
         data.addedAt is timestamp;
     }
 
@@ -148,9 +152,9 @@ service cloud.firestore {
           docId == 'info' &&
           isValidPrivateInfo(incoming(), userId) &&
           incoming().uid == existing().uid &&
+          incoming().email == existing().email &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'email',
             'onboardingCompleted',
             'listeningVibe',
             'preferredGenres',

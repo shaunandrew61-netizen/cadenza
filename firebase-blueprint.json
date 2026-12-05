@@ -54,7 +54,8 @@
           "type": "string",
           "format": "email",
           "minLength": 3,
-          "maxLength": 160
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
         },
         "onboardingCompleted": {
           "type": "boolean"
@@ -98,7 +99,8 @@
         },
         "imageUrl": {
           "type": "string",
-          "maxLength": 512
+          "maxLength": 512,
+          "pattern": "^$|^https://.*$"
         },
         "genreTag": {
           "type": "string",
@@ -134,7 +136,8 @@
         },
         "youtubeVideoId": {
           "type": "string",
-          "maxLength": 32
+          "maxLength": 32,
+          "pattern": "^$|^[a-zA-Z0-9_\\-]{6,32}$"
         },
         "title": {
           "type": "string",
@@ -155,7 +158,8 @@
         },
         "thumbnailUrl": {
           "type": "string",
-          "maxLength": 512
+          "maxLength": 512,
+          "pattern": "^$|^https://.*$"
         },
         "likedAt": {
           "type": "string",
@@ -203,7 +207,8 @@
         },
         "thumbnailUrl": {
           "type": "string",
-          "maxLength": 512
+          "maxLength": 512,
+          "pattern": "^$|^https://.*$"
         },
         "itemCount": {
           "type": "integer"
@@ -257,7 +262,8 @@
         },
         "youtubeVideoId": {
           "type": "string",
-          "maxLength": 32
+          "maxLength": 32,
+          "pattern": "^$|^[a-zA-Z0-9_\\-]{6,32}$"
         },
         "title": {
           "type": "string",
@@ -278,7 +284,8 @@
         },
         "thumbnailUrl": {
           "type": "string",
-          "maxLength": 512
+          "maxLength": 512,
+          "pattern": "^$|^https://.*$"
         },
         "addedAt": {
           "type": "string",

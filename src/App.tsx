@@ -56,6 +56,7 @@ import {
   subscribeAuthState,
   updateLocalProfileDetails,
 } from './services/auth';
+import { verifyFirestoreConnection } from './services/firebase';
 import {
   addTrackToCloudPlaylist,
   CloudUserProfileDoc,
@@ -100,13 +101,18 @@ import {
   getSavedLocalLikedTracks,
   getSavedLocalPlaylists,
   migrateGuestLibraryToProfile,
+  purgeScopedUserLibrary,
   removeDownloadedTrack,
   removeLocalLikedTrack,
   saveLocalLikedTrack,
   saveLocalPlaylist,
 } from './services/localLibrary';
 import { cleanYouTubeMusicMetadata, getTrackSignature } from './utils/formatters';
-import { buildListenerTasteProfile, loadTastePreferences } from './utils/tasteProfile';
+import {
+  buildListenerTasteProfile,
+  clearSessionTastePreferences,
+  loadTastePreferences,
+} from './utils/tasteProfile';
 import { BrandLogo } from './components/BrandLogo';
 import { AuthModal, AuthModalTab } from './components/AuthModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -172,6 +178,8 @@ function SonaraWorkspace() {
     recentlyPlayed,
     removeFromRecentlyPlayed,
     clearRecentlyPlayed,
+    syncAccountScope,
+    clearQueue,
     tastePreferences,
     tasteMutationVersion,
     replaceTastePreferences,
@@ -264,12 +272,14 @@ function SonaraWorkspace() {
     chillElectronic: [],
   });
   const [isLoadingHomeFeeds, setIsLoadingHomeFeeds] = useState<boolean>(true);
+  const [homeFeedsError, setHomeFeedsError] = useState<string | null>(null);
   const [forYouFeed, setForYouFeed] = useState<ForYouFeedPayload>({
     recommended: [],
     spotlightArtist: null,
     spotlightTracks: [],
   });
   const [isLoadingForYou, setIsLoadingForYou] = useState<boolean>(false);
+  const [forYouError, setForYouError] = useState<string | null>(null);
   const [selectedHomeCategory, setSelectedHomeCategory] = useState<HomeCategoryTab>(
     HOME_CATEGORIES[0]
   );
@@ -359,6 +369,16 @@ function SonaraWorkspace() {
   const isConnected = accountSession.mode !== 'guest';
   const localProfileScopeId =
     accountSession.mode === 'local' ? accountSession.uid : 'guest';
+  const activeAccountScopeKey =
+    accountSession.mode === 'cloud'
+      ? `cloud_${accountSession.uid}`
+      : accountSession.mode === 'local'
+        ? accountSession.uid
+        : 'guest';
+
+  useEffect(() => {
+    syncAccountScope(activeAccountScopeKey);
+  }, [activeAccountScopeKey, syncAccountScope]);
 
   const openAuthModal = useCallback((tab: AuthModalTab = 'profiles') => {
     setAccountMenuOpen(false);
@@ -540,29 +560,34 @@ function SonaraWorkspace() {
     [pushToast]
   );
 
-  // Load Offline Downloads + Profile/Guest Custom Library
-  const refreshLocalStores = useCallback(async (profileScope?: string | null) => {
-    const scope = profileScope !== undefined ? profileScope : localProfileScopeId;
-    try {
-      const [vaultItems, savedDownloads, localLikes, localPls] = await Promise.all([
-        listLocalTracks(),
-        getSavedDownloadedTracks(),
-        getSavedLocalLikedTracks(scope),
-        getSavedLocalPlaylists(scope),
-      ]);
-      setLocalTracks(vaultItems);
-      setSavedDownloadedTracks(savedDownloads.map(normalizeStoredTrack));
-      setSavedLikedTracks(localLikes.map(normalizeStoredTrack));
-      setSavedPlaylists(
-        localPls.map((pl) => ({
-          ...pl,
-          tracks: pl.tracks?.map(normalizeStoredTrack),
-        }))
-      );
-    } catch (err) {
-      console.error('Failed reading local library stores:', err);
-    }
-  }, [localProfileScopeId]);
+  // Load Offline Downloads + Profile/Guest Custom Library (strictly scoped to active account)
+  const refreshLocalStores = useCallback(
+    async (profileScope?: string | null, vaultScopeOverride?: string | null) => {
+      const scope = profileScope !== undefined ? profileScope : localProfileScopeId;
+      const vaultScope =
+        vaultScopeOverride !== undefined ? vaultScopeOverride : activeAccountScopeKey;
+      try {
+        const [vaultItems, savedDownloads, localLikes, localPls] = await Promise.all([
+          listLocalTracks(vaultScope),
+          getSavedDownloadedTracks(vaultScope),
+          getSavedLocalLikedTracks(scope),
+          getSavedLocalPlaylists(scope),
+        ]);
+        setLocalTracks(vaultItems);
+        setSavedDownloadedTracks(savedDownloads.map(normalizeStoredTrack));
+        setSavedLikedTracks(localLikes.map(normalizeStoredTrack));
+        setSavedPlaylists(
+          localPls.map((pl) => ({
+            ...pl,
+            tracks: pl.tracks?.map(normalizeStoredTrack),
+          }))
+        );
+      } catch (err) {
+        console.error('Failed reading local library stores:', err);
+      }
+    },
+    [localProfileScopeId, activeAccountScopeKey]
+  );
 
   useEffect(() => {
     let active = true;
@@ -571,14 +596,14 @@ function SonaraWorkspace() {
         await migrateGuestLibraryToProfile(initialDeviceLogin.profile.id);
       }
       if (active) {
-        await refreshLocalStores(localProfileScopeId);
+        await refreshLocalStores(localProfileScopeId, activeAccountScopeKey);
       }
     };
     void initStores();
     return () => {
       active = false;
     };
-  }, [initialDeviceLogin, localProfileScopeId, refreshLocalStores]);
+  }, [initialDeviceLogin, localProfileScopeId, activeAccountScopeKey, refreshLocalStores]);
 
   // Subscribe to Firebase Auth State & Real-Time Firestore Cloud Library
   useEffect(() => {
@@ -630,6 +655,8 @@ function SonaraWorkspace() {
         preferredGenres: [],
         preferredArtists: [],
       };
+
+      void verifyFirestoreConnection();
 
       ensureCloudAccountDoc(user)
         .then((profile) => {
@@ -723,41 +750,61 @@ function SonaraWorkspace() {
     tastePreferences.listeningVibe,
   ]);
 
-  useEffect(() => {
-    let cancelled = false;
+  const homeFeedsMountRef = useRef<boolean>(true);
+
+  const loadHomeCatalogFeeds = useCallback(async () => {
     homeCategoryCacheRef.current.clear();
-    if (homeFeeds.featured.length === 0) {
-      setIsLoadingHomeFeeds(true);
-    }
+    setHomeFeedsError(null);
+    setIsLoadingHomeFeeds(true);
 
     const explicitArtists = tastePreferences.preferredArtists.map((a) => a.name);
-    fetchHomeCatalogFeeds(
-      explicitArtists,
-      tastePreferences.preferredGenres,
-      tastePreferences.listeningVibe
-    )
-      .then((feeds) => {
-        if (cancelled) return;
-        setHomeFeeds({
-          featured: feeds.featured.map(normalizeStoredTrack),
-          trending: feeds.trending.map(normalizeStoredTrack),
-          newReleases: feeds.newReleases.map(normalizeStoredTrack),
-          rnbAfro: feeds.rnbAfro.map(normalizeStoredTrack),
-          chillElectronic: feeds.chillElectronic.map(normalizeStoredTrack),
-        });
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setIsLoadingHomeFeeds(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    try {
+      const feeds = await fetchHomeCatalogFeeds(
+        explicitArtists,
+        tastePreferences.preferredGenres,
+        tastePreferences.listeningVibe
+      );
+      if (!homeFeedsMountRef.current) return;
+      const normalizedFeeds: HomeCatalogFeeds = {
+        featured: feeds.featured.map(normalizeStoredTrack),
+        trending: feeds.trending.map(normalizeStoredTrack),
+        newReleases: feeds.newReleases.map(normalizeStoredTrack),
+        rnbAfro: feeds.rnbAfro.map(normalizeStoredTrack),
+        chillElectronic: feeds.chillElectronic.map(normalizeStoredTrack),
+      };
+      setHomeFeeds(normalizedFeeds);
+      const totalLoaded =
+        normalizedFeeds.featured.length +
+        normalizedFeeds.trending.length +
+        normalizedFeeds.newReleases.length;
+      if (totalLoaded === 0) {
+        setHomeFeedsError('Catalog feeds returned no playable tracks right now.');
+      }
+    } catch (err) {
+      if (!homeFeedsMountRef.current) return;
+      setHomeFeedsError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not reach the music catalog right now.'
+      );
+    } finally {
+      if (homeFeedsMountRef.current) {
+        setIsLoadingHomeFeeds(false);
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [explicitTasteFeedKey]);
 
+  useEffect(() => {
+    homeFeedsMountRef.current = true;
+    loadHomeCatalogFeeds();
+    return () => {
+      homeFeedsMountRef.current = false;
+    };
+  }, [loadHomeCatalogFeeds]);
+
   const forYouRefreshCountRef = useRef<number>(0);
+  const hasForYouRecsRef = useRef<boolean>(false);
 
   const loadPersonalizedForYou = useCallback(
     async (
@@ -768,6 +815,7 @@ function SonaraWorkspace() {
       refreshStep = 0,
       userTriggered = false
     ) => {
+      setForYouError(null);
       setIsLoadingForYou(true);
       try {
         const exclude = Array.from(
@@ -782,14 +830,26 @@ function SonaraWorkspace() {
         );
         const normalizedRecs = feed.recommended.map(normalizeStoredTrack);
         const normalizedSpotlight = feed.spotlightTracks.map(normalizeStoredTrack);
+        if (normalizedRecs.length > 0) {
+          hasForYouRecsRef.current = true;
+          setForYouError(null);
+        } else if (!hasForYouRecsRef.current) {
+          setForYouError('Personalized recommendations are currently unavailable.');
+        }
         setForYouFeed((prev) => ({
-          recommended: normalizedRecs.length > 0 ? normalizedRecs : prev.recommended,
+          recommended:
+            normalizedRecs.length > 0 ? normalizedRecs : prev.recommended,
           spotlightArtist:
             normalizedSpotlight.length > 0 ? feed.spotlightArtist : prev.spotlightArtist,
           spotlightTracks:
             normalizedSpotlight.length > 0 ? normalizedSpotlight : prev.spotlightTracks,
         }));
       } catch (err) {
+        setForYouError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not load personalized picks right now.'
+        );
         if (userTriggered) {
           handleApiError(err, 'Could not refresh personalized picks');
         }
@@ -869,9 +929,21 @@ function SonaraWorkspace() {
     [handleApiError]
   );
 
+  const resetTransientAccountViewState = useCallback(() => {
+    clearQueue();
+    setSelectedPlaylist(null);
+    setPlaylistTracks([]);
+    setSelectedArtist(null);
+    setArtistDetailTracks([]);
+    setSearchInput('');
+    setSubmittedQuery('');
+    setSearchResults([]);
+  }, [clearQueue]);
+
   // Device Account Action Handlers
   const handleSelectLocalProfile = async (profile: LocalListenerProfile) => {
     manualLoggedOutRef.current = false;
+    resetTransientAccountViewState();
     if (firebaseUser) {
       await logout();
       setFirebaseUser(null);
@@ -881,14 +953,15 @@ function SonaraWorkspace() {
     }
     setActiveLocalProfileId(profile.id);
     setActiveLocalProfile(profile);
+    syncAccountScope(profile.id);
     replaceTastePreferences(loadTastePreferences(profile.id), profile.id);
-    await refreshLocalStores(profile.id);
-    setSelectedPlaylist(null);
+    await refreshLocalStores(profile.id, profile.id);
     pushToast(`Switched to ${profile.displayName}`, 'Active device account loaded.', 'success');
   };
 
   const handleCreateLocalProfile = async (displayName: string, avatarColor: string) => {
     manualLoggedOutRef.current = false;
+    resetTransientAccountViewState();
     if (firebaseUser) {
       await logout();
       setFirebaseUser(null);
@@ -899,9 +972,9 @@ function SonaraWorkspace() {
     const created = createLocalProfile(displayName, avatarColor);
     setLocalProfiles(loadLocalProfiles());
     setActiveLocalProfile(created);
+    syncAccountScope(created.id);
     replaceTastePreferences(loadTastePreferences(created.id), created.id);
-    await refreshLocalStores(created.id);
-    setSelectedPlaylist(null);
+    await refreshLocalStores(created.id, created.id);
     pushToast(
       `Device account created: ${created.displayName}`,
       'Saved instantly on this device.',
@@ -910,15 +983,20 @@ function SonaraWorkspace() {
   };
 
   const handleDeleteLocalProfile = async (profileId: string) => {
-    await clearAllLocalLibrary(profileId);
+    await Promise.all([
+      purgeScopedUserLibrary(profileId),
+      clearAllLocalTracks(profileId),
+    ]);
+    clearSessionTastePreferences(profileId);
     deleteLocalProfileById(profileId);
     const updatedList = loadLocalProfiles();
     setLocalProfiles(updatedList);
     if (activeLocalProfile?.id === profileId) {
+      resetTransientAccountViewState();
       setActiveLocalProfile(null);
+      syncAccountScope('guest');
       replaceTastePreferences(loadTastePreferences('guest'), 'guest');
-      await refreshLocalStores('guest');
-      setSelectedPlaylist(null);
+      await refreshLocalStores('guest', 'guest');
     }
     pushToast('Device account removed');
   };
@@ -944,15 +1022,19 @@ function SonaraWorkspace() {
   const handleSignOut = async () => {
     manualLoggedOutRef.current = true;
     setAccountMenuOpen(false);
+    const previousScope = activeAccountScopeKey;
+    resetTransientAccountViewState();
     await logout();
+    clearSessionTastePreferences(previousScope);
+    clearSessionTastePreferences('guest');
     setFirebaseUser(null);
     setCloudProfile(null);
     setCloudPlaylists([]);
     setCloudLikedTracks([]);
     setActiveLocalProfile(null);
-    setSelectedPlaylist(null);
+    syncAccountScope('guest');
     replaceTastePreferences(loadTastePreferences('guest'), 'guest');
-    await refreshLocalStores('guest');
+    await refreshLocalStores('guest', 'guest');
     pushToast('Logged out');
   };
 
@@ -1018,21 +1100,27 @@ function SonaraWorkspace() {
     executeSearch(searchInput);
   };
 
-  const handleSelectHomeCategory = async (category: HomeCategoryTab) => {
+  const handleSelectHomeCategory = async (
+    category: HomeCategoryTab,
+    forceRefresh = false
+  ) => {
     setSelectedHomeCategory(category);
     if (category.id === 'all' || category.id === 'for-you') return;
 
-    const cached = homeCategoryCacheRef.current.get(category.id);
+    const cached = !forceRefresh ? homeCategoryCacheRef.current.get(category.id) : undefined;
     if (cached && cached.length > 0) {
       setCategoryTracks(cached);
       return;
     }
 
+    setCategoryTracks([]);
     setIsLoadingCategory(true);
     try {
       const tracks = await searchYouTubeMusic(category.query, 20);
       const normalized = tracks.map(normalizeStoredTrack);
-      homeCategoryCacheRef.current.set(category.id, normalized);
+      if (normalized.length > 0) {
+        homeCategoryCacheRef.current.set(category.id, normalized);
+      }
       setCategoryTracks(normalized);
     } catch (err) {
       handleApiError(err, `Could not load ${category.title}`);
@@ -1098,7 +1186,7 @@ function SonaraWorkspace() {
   // Unified Song Download Handler (saves .MP3 to device Downloads folder + offline vault)
   const handleDownloadTrack = async (track: UnifiedTrack) => {
     if (track.source === 'local' && track.localBlobKey) {
-      await exportLocalTrackToDisk(track.localBlobKey);
+      await exportLocalTrackToDisk(track.localBlobKey, activeAccountScopeKey);
       pushToast('Saving .MP3 file', track.title, 'success');
       return;
     }
@@ -1112,7 +1200,7 @@ function SonaraWorkspace() {
               getTrackSignature(track.title, track.artist)
         ) || null;
       if (matchedLocal?.localBlobKey) {
-        await exportLocalTrackToDisk(matchedLocal.localBlobKey);
+        await exportLocalTrackToDisk(matchedLocal.localBlobKey, activeAccountScopeKey);
         pushToast('Saved .MP3 to device', `${matchedLocal.title} · ${matchedLocal.artist}`, 'success');
         return;
       }
@@ -1138,9 +1226,14 @@ function SonaraWorkspace() {
         ).catch(() => null),
       ]);
 
-      const savedLocal = await saveDownloadedMp3ToVault(normalized, mp3Blob, lyricsResult);
-      await removeDownloadedTrack(normalized).catch(() => {});
-      await refreshLocalStores(localProfileScopeId);
+      const savedLocal = await saveDownloadedMp3ToVault(
+        normalized,
+        mp3Blob,
+        lyricsResult,
+        activeAccountScopeKey
+      );
+      await removeDownloadedTrack(normalized, activeAccountScopeKey).catch(() => {});
+      await refreshLocalStores(localProfileScopeId, activeAccountScopeKey);
 
       // Trigger real .mp3 file download onto the user's PC or Phone Downloads folder
       saveBlobToDeviceDownloads(
@@ -1163,7 +1256,7 @@ function SonaraWorkspace() {
   // Export any track directly to device Downloads folder as .mp3
   const handleSaveMp3ToDevice = async (track: UnifiedTrack) => {
     if (track.localBlobKey) {
-      await exportLocalTrackToDisk(track.localBlobKey);
+      await exportLocalTrackToDisk(track.localBlobKey, activeAccountScopeKey);
       pushToast('Saving .MP3 file', track.title, 'success');
       return;
     }
@@ -1171,11 +1264,12 @@ function SonaraWorkspace() {
     const offlineMatch = await findLocalTrackByVideoIdOrSig(
       track.youtubeVideoId,
       track.title,
-      track.artist
+      track.artist,
+      activeAccountScopeKey
     ).catch(() => null);
 
     if (offlineMatch?.localBlobKey) {
-      await exportLocalTrackToDisk(offlineMatch.localBlobKey);
+      await exportLocalTrackToDisk(offlineMatch.localBlobKey, activeAccountScopeKey);
       pushToast('Saving .MP3 file', track.title, 'success');
       return;
     }
@@ -1446,23 +1540,26 @@ function SonaraWorkspace() {
         pushToast('Removed from Liked Songs', confirmAction.track.title);
       } else if (confirmAction.type === 'remove-download') {
         if (confirmAction.track.source === 'local' && confirmAction.track.localBlobKey) {
-          await deleteLocalTrack(confirmAction.track.localBlobKey);
+          await deleteLocalTrack(confirmAction.track.localBlobKey, activeAccountScopeKey);
         }
-        await removeDownloadedTrack(confirmAction.track);
-        await refreshLocalStores(localProfileScopeId);
+        await removeDownloadedTrack(confirmAction.track, activeAccountScopeKey);
+        await refreshLocalStores(localProfileScopeId, activeAccountScopeKey);
         pushToast('Removed from Downloads', confirmAction.track.title);
       } else if (confirmAction.type === 'clear-history') {
         await clearRecentlyPlayed();
         pushToast('Listening history cleared', 'Continue Listening has been reset.');
       } else if (confirmAction.type === 'reset-local-library') {
         await clearAllLocalLibrary(localProfileScopeId);
-        await refreshLocalStores(localProfileScopeId);
+        await refreshLocalStores(localProfileScopeId, activeAccountScopeKey);
         setSelectedPlaylist(null);
         pushToast('Custom library reset', 'Removed local playlists and liked songs.');
       } else if (confirmAction.type === 'clear-local-downloads') {
-        await Promise.all([clearAllLocalTracks(), clearSavedDownloadedTracks()]);
-        await refreshLocalStores(localProfileScopeId);
-        pushToast('Downloads cleared', 'Removed all saved downloads from this device.');
+        await Promise.all([
+          clearAllLocalTracks(activeAccountScopeKey),
+          clearSavedDownloadedTracks(activeAccountScopeKey),
+        ]);
+        await refreshLocalStores(localProfileScopeId, activeAccountScopeKey);
+        pushToast('Downloads cleared', 'Removed all saved downloads for this account.');
       }
       setConfirmAction(null);
     } catch (err) {
@@ -1476,11 +1573,11 @@ function SonaraWorkspace() {
   const handleImportLocalFiles = async (files: FileList | File[]) => {
     setIsImportingLocal(true);
     try {
-      const imported = await importLocalAudioFiles(files);
+      const imported = await importLocalAudioFiles(files, activeAccountScopeKey);
       if (imported.length === 0) {
         pushToast('Unsupported file format', 'Select MP3, FLAC, WAV, M4A, or OGG files.', 'error');
       } else {
-        await refreshLocalStores(localProfileScopeId);
+        await refreshLocalStores(localProfileScopeId, activeAccountScopeKey);
         pushToast('Added to Downloads', 'Ready for offline playback.', 'success');
       }
     } catch (err) {
@@ -1505,9 +1602,9 @@ function SonaraWorkspace() {
       if (!launchParams.files || launchParams.files.length === 0) return;
       try {
         const files = await Promise.all(launchParams.files.map((handle) => handle.getFile()));
-        const imported = await importLocalAudioFiles(files);
+        const imported = await importLocalAudioFiles(files, activeAccountScopeKey);
         if (imported.length > 0) {
-          await refreshLocalStores(localProfileScopeId);
+          await refreshLocalStores(localProfileScopeId, activeAccountScopeKey);
           setActiveView('downloads');
           playTrack(imported[0], imported);
           pushToast('Opened in Cadenza', `${imported[0].title} ready for playback.`, 'success');
@@ -1516,17 +1613,17 @@ function SonaraWorkspace() {
         // Ignore unsupported file launch payloads
       }
     });
-  }, [localProfileScopeId, playTrack, pushToast, refreshLocalStores]);
+  }, [localProfileScopeId, activeAccountScopeKey, playTrack, pushToast, refreshLocalStores]);
 
   const handleUpdateLocalMeta = async (key: string, title: string, artist: string) => {
-    await updateLocalTrackMetadata(key, title, artist);
-    await refreshLocalStores(localProfileScopeId);
+    await updateLocalTrackMetadata(key, title, artist, activeAccountScopeKey);
+    await refreshLocalStores(localProfileScopeId, activeAccountScopeKey);
     pushToast('Song details updated');
   };
 
   const handleExportLocal = async (track: UnifiedTrack) => {
     if (!track.localBlobKey) return;
-    await exportLocalTrackToDisk(track.localBlobKey);
+    await exportLocalTrackToDisk(track.localBlobKey, activeAccountScopeKey);
   };
 
   const isCurrentTrackLiked = isTrackLiked(currentTrack);
@@ -1620,7 +1717,7 @@ function SonaraWorkspace() {
     (itemId === 'playlists' && activeView === 'playlist-detail');
 
   return (
-    <div className="min-h-screen h-screen flex bg-[#080713] text-[#F8F9FF] overflow-hidden">
+    <div className="min-h-screen h-screen w-full flex bg-[#080713] text-[#F8F9FF] overflow-hidden">
       {/* Desktop Left Navigation Sidebar */}
       <aside
         className={`hidden lg:flex shrink-0 bg-[#100D20] border-r border-white/[0.06] flex-col z-30 transition-all duration-200 ${
@@ -2073,10 +2170,13 @@ function SonaraWorkspace() {
         </header>
 
         {/* Central Content + Optional Right Queue Drawer */}
-        <div className="flex-1 flex min-h-0 overflow-hidden">
-          <main ref={mainScrollRef} className="flex-1 min-w-0 overflow-y-auto">
+        <div className="flex-1 flex min-w-0 min-h-0 overflow-hidden">
+          <main
+            ref={mainScrollRef}
+            className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden"
+          >
             <div
-              className={`max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-8 ${
+              className={`w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-8 grid grid-cols-1 gap-6 ${
                 currentTrack ? 'pb-40 lg:pb-32' : 'pb-24 lg:pb-12'
               }`}
             >
@@ -2088,9 +2188,11 @@ function SonaraWorkspace() {
                   }
                   homeFeeds={homeFeeds}
                   isLoadingHomeFeeds={isLoadingHomeFeeds}
+                  homeFeedsError={homeFeedsError}
                   tasteProfile={tasteProfile}
                   forYouFeed={forYouFeed}
                   isLoadingForYou={isLoadingForYou}
+                  forYouError={forYouError}
                   selectedCategory={selectedHomeCategory}
                   categoryTracks={categoryTracks}
                   isLoadingCategory={isLoadingCategory}
@@ -2104,6 +2206,10 @@ function SonaraWorkspace() {
                   onNavigate={handleNavigate}
                   onSelectCategory={handleSelectHomeCategory}
                   onRefreshForYou={handleRefreshForYou}
+                  onRetryHomeFeeds={loadHomeCatalogFeeds}
+                  onRetryCategory={() =>
+                    handleSelectHomeCategory(selectedHomeCategory, true)
+                  }
                   onPlayArtistMix={handlePlayArtistMix}
                   onOpenArtist={handleOpenArtist}
                   onOpenPlaylist={handleOpenPlaylist}
@@ -2141,10 +2247,10 @@ function SonaraWorkspace() {
               )}
 
               {activeView === 'search' && (
-                <div className="space-y-6">
-                  <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#F8F9FF] tracking-tight">
+                <div className="w-full min-w-0 space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-4 min-w-0">
+                    <div className="min-w-0">
+                      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#F8F9FF] tracking-tight break-words">
                         {submittedQuery ? `Results for "${submittedQuery}"` : 'Search'}
                       </h1>
                       <p className="text-xs sm:text-sm text-[#A9A5C7] mt-1">
@@ -2153,7 +2259,7 @@ function SonaraWorkspace() {
                     </div>
 
                     {searchResults.length > 0 && (
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => playTrack(searchResults[0], searchResults)}
@@ -2179,9 +2285,9 @@ function SonaraWorkspace() {
                   </div>
 
                   {isSearching ? (
-                    <TrackCardGridSkeleton count={10} />
+                    <TrackCardGridSkeleton count={10} columns={5} />
                   ) : searchResults.length === 0 ? (
-                    <div className="rounded-3xl bg-[#17132B] border border-white/[0.07] p-10 text-center">
+                    <div className="w-full min-w-0 rounded-2xl bg-[#141126] border border-white/[0.08] p-10 text-center space-y-3">
                       <p className="text-sm text-[#A9A5C7]">
                         {submittedQuery
                           ? `No playable songs found for "${submittedQuery}".`
@@ -2189,7 +2295,7 @@ function SonaraWorkspace() {
                       </p>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 w-full min-w-0">
                       {searchResults.map((track) => (
                         <TrackCard
                           key={track.id}

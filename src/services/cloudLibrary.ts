@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -18,6 +19,7 @@ import {
   buildHandleFromName,
   pickAvatarColor,
 } from './auth';
+import { sanitizeDisplayUrl, sanitizeHexColor } from '../utils/security';
 import {
   ListeningVibeId,
   PreferredArtistItem,
@@ -50,12 +52,13 @@ function sanitizeId(raw: string, fallbackPrefix = 'item'): string {
 }
 
 function sanitizeUrlForFirestore(raw?: string): string {
-  if (!raw || typeof raw !== 'string') return '';
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith('https://') && !trimmed.startsWith('http://')) {
-    return '';
-  }
-  return trimmed.slice(0, 512);
+  return sanitizeDisplayUrl(raw, '', {
+    allowRelative: false,
+    allowHttp: false,
+    allowSafeDataImage: false,
+    allowBlob: false,
+    maxLength: 512,
+  });
 }
 
 function normalizeLikedDocId(track: UnifiedTrack): string {
@@ -67,6 +70,27 @@ function normalizeLikedDocId(track: UnifiedTrack): string {
 
 function normalizeArtistDocId(name: string): string {
   return sanitizeId(`artist_${name.toLowerCase()}`, 'artist');
+}
+
+const VALID_LISTENING_VIBES = new Set<ListeningVibeId>([
+  'upbeat-hits',
+  'late-night-chill',
+  'deep-discovery',
+  'focus-flow',
+]);
+
+function normalizeListeningVibe(raw?: string): ListeningVibeId {
+  return VALID_LISTENING_VIBES.has(raw as ListeningVibeId)
+    ? (raw as ListeningVibeId)
+    : 'upbeat-hits';
+}
+
+function normalizeAccountEmail(rawEmail: string | null | undefined, uid: string): string {
+  const trimmed = (rawEmail || '').trim().slice(0, 160);
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    return trimmed;
+  }
+  return `listener-${uid.slice(0, 8)}@users.cadenza.invalid`;
 }
 
 export function sanitizeLikedTrackDocId(track: UnifiedTrack): string {
@@ -143,9 +167,9 @@ export async function ensureCloudAccountDoc(
         : [];
       await setDoc(privateRef, {
         uid: user.uid,
-        email: (user.email || 'listener@sonara.app').slice(0, 160),
+        email: normalizeAccountEmail(user.email, user.uid),
         onboardingCompleted: Boolean(taste?.onboardingCompleted),
-        listeningVibe: taste?.listeningVibe || 'upbeat-hits',
+        listeningVibe: normalizeListeningVibe(taste?.listeningVibe),
         preferredGenres: genres,
         updatedAt: serverTimestamp(),
       });
@@ -200,7 +224,7 @@ export function subscribeCloudLibrary(
         uid,
         displayName: String(d.displayName || 'Listener'),
         handle: String(d.handle || 'listener'),
-        avatarColor: String(d.avatarColor || '#f43f5e'),
+        avatarColor: sanitizeHexColor(d.avatarColor, '#8a2be2'),
       });
     },
     (error) => handleFirestoreError(error, OperationType.GET, `users/${uid}`)
@@ -216,7 +240,9 @@ export function subscribeCloudLibrary(
         email: String(d.email || ''),
         onboardingCompleted: Boolean(d.onboardingCompleted),
         listeningVibe: d.listeningVibe || 'upbeat-hits',
-        preferredGenres: Array.isArray(d.preferredGenres) ? d.preferredGenres : [],
+        preferredGenres: Array.isArray(d.preferredGenres)
+          ? d.preferredGenres.filter((g): g is string => typeof g === 'string').slice(0, 12)
+          : [],
       });
     },
     (error) => handleFirestoreError(error, OperationType.GET, `users/${uid}/private/info`)
@@ -224,7 +250,8 @@ export function subscribeCloudLibrary(
 
   const artistsQuery = query(
     collection(db, 'users', uid, 'preferredArtists'),
-    where('ownerId', '==', uid)
+    where('ownerId', '==', uid),
+    limit(200)
   );
   const unsubArtists = onSnapshot(
     artistsQuery,
@@ -233,9 +260,10 @@ export function subscribeCloudLibrary(
         .map((docSnap) => {
           const d = docSnap.data();
           const ts = d.addedAt instanceof Timestamp ? d.addedAt.toMillis() : Date.now();
+          const safeImg = sanitizeUrlForFirestore(typeof d.imageUrl === 'string' ? d.imageUrl : '');
           return {
             name: String(d.name || ''),
-            imageUrl: d.imageUrl ? String(d.imageUrl) : undefined,
+            imageUrl: safeImg || undefined,
             genreTag: d.genreTag ? String(d.genreTag) : undefined,
             addedAt: ts,
           };
@@ -248,7 +276,8 @@ export function subscribeCloudLibrary(
 
   const likedQuery = query(
     collection(db, 'users', uid, 'likedTracks'),
-    where('ownerId', '==', uid)
+    where('ownerId', '==', uid),
+    limit(200)
   );
   const unsubLiked = onSnapshot(
     likedQuery,
@@ -261,6 +290,7 @@ export function subscribeCloudLibrary(
         })
         .map((docSnap) => {
           const d = docSnap.data();
+          const safeThumb = sanitizeDisplayUrl(d.thumbnailUrl, VISUAL_ASSETS.defaultLocalCover);
           return {
             id: String(d.id || docSnap.id),
             source: d.source === 'local' ? 'local' : 'youtube',
@@ -269,7 +299,7 @@ export function subscribeCloudLibrary(
             artist: String(d.artist || 'Unknown Artist'),
             albumOrChannel: String(d.albumOrChannel || ''),
             durationSeconds: Number(d.durationSeconds) || 0,
-            thumbnailUrl: String(d.thumbnailUrl || VISUAL_ASSETS.defaultLocalCover),
+            thumbnailUrl: safeThumb,
           };
         });
       callbacks.onLikedTracks(items);
@@ -279,7 +309,8 @@ export function subscribeCloudLibrary(
 
   const playlistsQuery = query(
     collection(db, 'users', uid, 'playlists'),
-    where('ownerId', '==', uid)
+    where('ownerId', '==', uid),
+    limit(200)
   );
   const unsubPlaylists = onSnapshot(
     playlistsQuery,
@@ -292,13 +323,14 @@ export function subscribeCloudLibrary(
         })
         .map((docSnap) => {
           const d = docSnap.data();
+          const safeThumb = sanitizeDisplayUrl(d.thumbnailUrl, VISUAL_ASSETS.defaultLocalCover);
           return {
             id: String(d.id || docSnap.id),
             title: String(d.title || 'Untitled Playlist'),
             description: String(d.description || ''),
             privacyStatus: 'private',
             itemCount: Number(d.itemCount) || 0,
-            thumbnailUrl: String(d.thumbnailUrl || VISUAL_ASSETS.defaultLocalCover),
+            thumbnailUrl: safeThumb,
             origin: 'cloud',
           };
         });
@@ -433,7 +465,8 @@ export async function deleteCloudPlaylist(uid: string, playlistId: string): Prom
     const itemsSnap = await getDocs(
       query(
         collection(db, 'users', uid, 'playlists', safeId, 'tracks'),
-        where('ownerId', '==', uid)
+        where('ownerId', '==', uid),
+        limit(500)
       )
     );
     for (const itemDoc of itemsSnap.docs) {
@@ -454,7 +487,8 @@ export async function fetchCloudPlaylistTracks(
   try {
     const q = query(
       collection(db, 'users', uid, 'playlists', safeId, 'tracks'),
-      where('ownerId', '==', uid)
+      where('ownerId', '==', uid),
+      limit(500)
     );
     const snap = await getDocs(q);
     return [...snap.docs]
@@ -465,6 +499,7 @@ export async function fetchCloudPlaylistTracks(
       })
       .map((docSnap) => {
         const d = docSnap.data();
+        const safeThumb = sanitizeDisplayUrl(d.thumbnailUrl, VISUAL_ASSETS.defaultLocalCover);
         return {
           id: String(d.id || docSnap.id),
           playlistItemId: String(d.id || docSnap.id),
@@ -474,7 +509,7 @@ export async function fetchCloudPlaylistTracks(
           artist: String(d.artist || 'Unknown Artist'),
           albumOrChannel: String(d.albumOrChannel || ''),
           durationSeconds: Number(d.durationSeconds) || 0,
-          thumbnailUrl: String(d.thumbnailUrl || VISUAL_ASSETS.defaultLocalCover),
+          thumbnailUrl: safeThumb,
         };
       });
   } catch (err) {
@@ -568,16 +603,16 @@ export async function syncTastePreferencesToCloud(
     if (!privSnap.exists()) {
       await setDoc(privRef, {
         uid,
-        email: (email || 'listener@sonara.app').slice(0, 160),
+        email: normalizeAccountEmail(email, uid),
         onboardingCompleted: Boolean(prefs.onboardingCompleted),
-        listeningVibe: prefs.listeningVibe || 'upbeat-hits',
+        listeningVibe: normalizeListeningVibe(prefs.listeningVibe),
         preferredGenres: genres,
         updatedAt: serverTimestamp(),
       });
     } else {
       await updateDoc(privRef, {
         onboardingCompleted: Boolean(prefs.onboardingCompleted),
-        listeningVibe: prefs.listeningVibe || 'upbeat-hits',
+        listeningVibe: normalizeListeningVibe(prefs.listeningVibe),
         preferredGenres: genres,
         updatedAt: serverTimestamp(),
       });
@@ -586,7 +621,8 @@ export async function syncTastePreferencesToCloud(
     const existingSnap = await getDocs(
       query(
         collection(db, 'users', uid, 'preferredArtists'),
-        where('ownerId', '==', uid)
+        where('ownerId', '==', uid),
+        limit(200)
       )
     );
     const desiredMap = new Map<string, PreferredArtistItem>();
@@ -635,7 +671,8 @@ export async function migrateLocalLibraryToCloud(
     const existingLikesSnap = await getDocs(
       query(
         collection(db, 'users', uid, 'likedTracks'),
-        where('ownerId', '==', uid)
+        where('ownerId', '==', uid),
+        limit(500)
       )
     );
     const existingLikeIds = new Set(existingLikesSnap.docs.map((d) => d.id));
@@ -652,7 +689,8 @@ export async function migrateLocalLibraryToCloud(
     const existingPlaylistsSnap = await getDocs(
       query(
         collection(db, 'users', uid, 'playlists'),
-        where('ownerId', '==', uid)
+        where('ownerId', '==', uid),
+        limit(500)
       )
     );
     const existingTitles = new Set(

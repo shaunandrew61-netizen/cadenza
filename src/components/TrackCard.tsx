@@ -16,6 +16,7 @@ import {
 import { UnifiedTrack } from '../types/music';
 import { usePlayer } from '../context/PlayerContext';
 import { ArtworkImage } from './ArtworkImage';
+import { LiveEqualizerBars } from './LiveSpectrumBars';
 import { getCleanArtistSubtitle, getTrackSignature } from '../utils/formatters';
 
 interface TrackCardProps {
@@ -105,10 +106,10 @@ export const TrackCard: React.FC<TrackCardProps> = ({
   return (
     <div
       onClick={handlePrimaryPlay}
-      className={`group text-left cursor-pointer select-none rounded-2xl bg-[#141126] hover:bg-[#1B1633] border p-2.5 sm:p-3 transition-all duration-200 ${
+      className={`group text-left cursor-pointer select-none rounded-2xl border p-2.5 sm:p-3 transition-all duration-200 ${
         isActive
-          ? 'border-[#D946EF]/65 shadow-[0_8px_24px_rgba(217,70,239,0.18)]'
-          : 'border-white/[0.06] hover:border-[#8A2BE2]/45 shadow-sm'
+          ? 'bg-[rgba(var(--primary-rgb,138,43,226),0.14)] border-[rgba(var(--primary-rgb,217,70,239),0.62)] shadow-[0_10px_28px_rgba(var(--primary-rgb,217,70,239),0.22)]'
+          : 'bg-[#141126] hover:bg-[#1B1633] border-white/[0.06] hover:border-[rgba(var(--primary-rgb,138,43,226),0.45)] shadow-sm'
       } ${variant === 'carousel' ? 'w-40 sm:w-48 shrink-0' : 'w-full min-w-0'}`}
     >
       {/* Square Album Artwork Surface */}
@@ -144,6 +145,15 @@ export const TrackCard: React.FC<TrackCardProps> = ({
           >
             <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-current' : ''}`} />
           </button>
+        )}
+
+        {isActive && isPlaying && (
+          <span
+            aria-hidden="true"
+            className="absolute left-2.5 bottom-2.5 px-2 py-1.5 rounded-lg bg-[#080713]/80 backdrop-blur-md border border-white/10 flex items-center justify-center"
+          >
+            <LiveEqualizerBars active isPlaying size="sm" />
+          </span>
         )}
 
         {/* Play / Pause Floating Trigger */}
@@ -325,11 +335,20 @@ export const TrackCard: React.FC<TrackCardProps> = ({
   );
 };
 
-export const TrackCardGridSkeleton: React.FC<{ count?: number }> = ({ count = 8 }) => {
+export const TrackCardGridSkeleton: React.FC<{
+  count?: number;
+  columns?: 4 | 5;
+  className?: string;
+}> = ({ count = 8, columns = 5, className = '' }) => {
+  const gridClass =
+    columns === 4
+      ? 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-4'
+      : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4';
+
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+    <div className={`${gridClass} w-full min-w-0 ${className}`.trim()}>
       {Array.from({ length: count }).map((_, idx) => (
-        <div key={idx} className="space-y-2.5 animate-pulse">
+        <div key={idx} className="w-full min-w-0 space-y-2.5 animate-pulse">
           <div className="aspect-square rounded-2xl bg-[#17132B] border border-white/[0.05]" />
           <div className="h-3.5 w-3/4 rounded bg-white/[0.06]" />
           <div className="h-2.5 w-1/2 rounded bg-white/[0.04]" />

@@ -1,10 +1,10 @@
-# Sonara Firestore Security Specification
+# Cadenza Firestore Security Specification
 
 ## Data Invariants
 1. Every document under `/users/{userId}` belongs strictly to the authenticated Firebase UID (`request.auth.uid == userId`).
-2. PII (`email`) is isolated to `/users/{userId}/private/info` and never duplicated in `/users/{userId}`, playlists, or tracks.
+2. PII (`email`) is isolated to `/users/{userId}/private/info`, validated against email syntax + auth token consistency on write, immutable after creation, and never duplicated in `/users/{userId}`, playlists, or tracks.
 3. All subcollection writes (`private`, `preferredArtists`, `likedTracks`, `playlists`) verify parent account existence via `exists()`/`get()` Master Gate, and playlist track items verify parent playlist existence and ownership.
-4. `uid`, `ownerId`, `playlistId`, `createdAt`, `likedAt`, and `addedAt` are immutable after creation, and server timestamps (`request.time`) are mandatory on creation and updates.
+4. `uid`, `email`, `ownerId`, `playlistId`, `createdAt`, `likedAt`, and `addedAt` are immutable after creation, `youtubeVideoId` obeys strict ID regex format, and server timestamps (`request.time`) are mandatory on creation and updates.
 5. No client-side role or ghost fields are permitted (`hasOnly()` checks on create and `affectedKeys().hasOnly()` on update).
 
 ## The Dirty Dozen Adversarial Payloads (Expected: PERMISSION_DENIED)

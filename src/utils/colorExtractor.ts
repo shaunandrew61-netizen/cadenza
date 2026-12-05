@@ -1,3 +1,5 @@
+import { sanitizeDisplayUrl } from './security';
+
 export interface DynamicThemePalette {
   primaryHex: string;
   primaryRgb: string;
@@ -135,13 +137,18 @@ export async function extractPaletteFromArtwork(
   imageUrl: string | undefined,
   seedId: string
 ): Promise<DynamicThemePalette> {
-  if (!imageUrl) {
+  const safeUrl = sanitizeDisplayUrl(imageUrl, '', {
+    allowRelative: true,
+    allowSafeDataImage: true,
+    allowBlob: true,
+  });
+  if (!safeUrl) {
     return DEFAULT_PALETTE;
   }
 
-  const resolvedUrl = imageUrl.startsWith('https://')
-    ? `/api/music/artwork?url=${encodeURIComponent(imageUrl)}`
-    : imageUrl;
+  const resolvedUrl = safeUrl.startsWith('https://')
+    ? `/api/music/artwork?url=${encodeURIComponent(safeUrl)}`
+    : safeUrl;
 
   return new Promise((resolve) => {
     const img = new Image();

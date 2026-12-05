@@ -7,13 +7,15 @@ import {
   UserTastePreferences,
 } from '../types/music';
 import { TASTE_GENRE_OPTIONS } from '../constants/assets';
+import { normalizeScopeKey, safeJsonParse, sanitizeDisplayUrl } from './security';
 
 const LEGACY_TASTE_STORAGE_KEY = 'velotune_taste_prefs_v1';
 const TASTE_STORAGE_PREFIX = 'sonara_taste_prefs_v1';
 
 function getTasteStorageKey(scopeKey?: string): string {
-  if (!scopeKey || scopeKey === 'guest') return TASTE_STORAGE_PREFIX;
-  return `${TASTE_STORAGE_PREFIX}_${scopeKey}`;
+  const cleanScope = normalizeScopeKey(scopeKey);
+  if (cleanScope === 'guest') return TASTE_STORAGE_PREFIX;
+  return `${TASTE_STORAGE_PREFIX}_${cleanScope}`;
 }
 
 const IGNORED_ARTISTS = new Set([
@@ -41,36 +43,59 @@ export const DEFAULT_TASTE_PREFERENCES: UserTastePreferences = {
 export function loadTastePreferences(scopeKey?: string): UserTastePreferences {
   try {
     const key = getTasteStorageKey(scopeKey);
-    let raw = localStorage.getItem(key);
-    if (!raw && (!scopeKey || scopeKey === 'guest')) {
-      raw = localStorage.getItem(LEGACY_TASTE_STORAGE_KEY);
+    const session = typeof window !== 'undefined' ? window.sessionStorage : null;
+    const local = typeof window !== 'undefined' ? window.localStorage : null;
+
+    let raw = session?.getItem(key) || null;
+    if (!raw && local) {
+      raw = local.getItem(key);
+      if (!raw && normalizeScopeKey(scopeKey) === 'guest') {
+        raw = local.getItem(LEGACY_TASTE_STORAGE_KEY);
+      }
+      if (raw && session) {
+        session.setItem(key, raw);
+      }
+      local.removeItem(key);
+      if (normalizeScopeKey(scopeKey) === 'guest') {
+        local.removeItem(LEGACY_TASTE_STORAGE_KEY);
+      }
     }
     if (!raw) return DEFAULT_TASTE_PREFERENCES;
-    const parsed = JSON.parse(raw);
+    const parsed = safeJsonParse<Record<string, unknown>>(raw);
     if (!parsed || typeof parsed !== 'object') return DEFAULT_TASTE_PREFERENCES;
 
     const preferredGenres = Array.isArray(parsed.preferredGenres)
-      ? parsed.preferredGenres.filter((g: unknown) => typeof g === 'string' && g.trim().length > 0)
+      ? parsed.preferredGenres
+          .filter((g: unknown): g is string => typeof g === 'string' && g.trim().length > 0)
+          .map((g) => g.trim().slice(0, 40))
+          .slice(0, 12)
       : [];
 
     const seenArtists = new Set<string>();
     const preferredArtists: PreferredArtistItem[] = [];
     if (Array.isArray(parsed.preferredArtists)) {
-      for (const item of parsed.preferredArtists) {
-        const name = typeof item?.name === 'string' ? item.name.trim() : '';
+      for (const rawItem of parsed.preferredArtists) {
+        if (!rawItem || typeof rawItem !== 'object') continue;
+        const item = rawItem as Record<string, unknown>;
+        const name = typeof item.name === 'string' ? item.name.trim().slice(0, 80) : '';
         if (!name || seenArtists.has(name.toLowerCase())) continue;
         seenArtists.add(name.toLowerCase());
+        const safeImg = sanitizeDisplayUrl(item.imageUrl, '', {
+          allowRelative: true,
+          allowSafeDataImage: true,
+        });
         preferredArtists.push({
           name,
-          imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : undefined,
-          genreTag: typeof item.genreTag === 'string' ? item.genreTag : undefined,
-          addedAt: typeof item.addedAt === 'number' ? item.addedAt : Date.now(),
+          imageUrl: safeImg || undefined,
+          genreTag: typeof item.genreTag === 'string' ? item.genreTag.trim().slice(0, 48) : undefined,
+          addedAt: typeof item.addedAt === 'number' && Number.isFinite(item.addedAt) ? item.addedAt : Date.now(),
         });
+        if (preferredArtists.length >= 50) break;
       }
     }
 
-    const listeningVibe: ListeningVibeId = VALID_VIBES.has(parsed.listeningVibe)
-      ? parsed.listeningVibe
+    const listeningVibe: ListeningVibeId = VALID_VIBES.has(parsed.listeningVibe as ListeningVibeId)
+      ? (parsed.listeningVibe as ListeningVibeId)
       : 'upbeat-hits';
 
     return {
@@ -86,9 +111,32 @@ export function loadTastePreferences(scopeKey?: string): UserTastePreferences {
 
 export function saveTastePreferences(prefs: UserTastePreferences, scopeKey?: string): void {
   try {
-    localStorage.setItem(getTasteStorageKey(scopeKey), JSON.stringify(prefs));
+    const key = getTasteStorageKey(scopeKey);
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.setItem(key, JSON.stringify(prefs));
+    }
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(key);
+    }
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+export function clearSessionTastePreferences(scopeKey?: string): void {
+  try {
+    const key = getTasteStorageKey(scopeKey);
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.removeItem(key);
+    }
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(key);
+      if (normalizeScopeKey(scopeKey) === 'guest') {
+        window.localStorage.removeItem(LEGACY_TASTE_STORAGE_KEY);
+      }
+    }
+  } catch {
+    // Ignore storage errors
   }
 }
 

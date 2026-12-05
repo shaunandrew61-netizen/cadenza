@@ -133,12 +133,12 @@ export interface AppSettings {
   dynamicColors: boolean;
   accentPresetHex: string;
   autoplayEndlessQueue: boolean;
-  defaultPlayerView: 'artwork';
   audioEnhancement: AudioEnhancementSettings;
 }
 
 export interface LocalAudioRecord {
   key: string;
+  scopeKey?: string;
   title: string;
   artist: string;
   album: string;

@@ -22,6 +22,7 @@ import {
   getLocalAudioObjectUrl,
   getLocalTrackLyrics,
   measureLocalTrackLoudnessLufs,
+  revokeScopedObjectUrls,
   saveLocalTrackLyrics,
 } from '../services/localVault';
 import {
@@ -56,6 +57,12 @@ import {
   saveTastePreferences,
 } from '../utils/tasteProfile';
 import { ensureAutoDeviceLogin } from '../services/auth';
+import {
+  normalizeScopeKey,
+  safeJsonParse,
+  sanitizeDisplayUrl,
+  sanitizeHexColor,
+} from '../utils/security';
 
 declare global {
   interface Window {
@@ -79,7 +86,6 @@ interface PlayerContextValue {
   playbackRate: number;
   sleepTimerRemainingSec: number | null;
   playerExpanded: boolean;
-  mediaViewMode: 'artwork';
   playerSideTab: 'queue' | 'lyrics';
   queueDrawerOpen: boolean;
   palette: DynamicThemePalette;
@@ -100,6 +106,7 @@ interface PlayerContextValue {
   recentlyPlayed: UnifiedTrack[];
   removeFromRecentlyPlayed: (track: UnifiedTrack) => Promise<void>;
   clearRecentlyPlayed: () => Promise<void>;
+  syncAccountScope: (scopeKey: string) => void;
   lyrics: SongLyricsPayload | null;
   isLoadingLyrics: boolean;
   isAutoQueueLoading: boolean;
@@ -117,7 +124,6 @@ interface PlayerContextValue {
   setPlaybackRate: (rate: number) => void;
   setSleepTimerMinutes: (minutes: number | null) => void;
   setPlayerExpanded: (expanded: boolean) => void;
-  setMediaViewMode: (mode: 'artwork') => void;
   setPlayerSideTab: (tab: 'queue' | 'lyrics') => void;
   setQueueDrawerOpen: (open: boolean) => void;
 
@@ -143,24 +149,61 @@ const DEFAULT_SETTINGS: AppSettings = {
   dynamicColors: true,
   accentPresetHex: '#8a2be2',
   autoplayEndlessQueue: true,
-  defaultPlayerView: 'artwork',
   audioEnhancement: DEFAULT_AUDIO_ENHANCEMENT,
 };
 
-function loadInitialSettings(): AppSettings {
+function getScopedSettingsKey(scopeKey?: string): string {
+  const scope = normalizeScopeKey(scopeKey);
+  return scope === 'guest' ? SETTINGS_STORAGE_KEY : `${SETTINGS_STORAGE_KEY}_${scope}`;
+}
+
+function purgeLegacyLocalSettings(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
   try {
-    const raw =
-      localStorage.getItem(SETTINGS_STORAGE_KEY) ||
-      localStorage.getItem(LEGACY_CADENZA_SETTINGS_KEY) ||
-      localStorage.getItem(LEGACY_SONARA_SETTINGS_KEY) ||
-      localStorage.getItem(LEGACY_SETTINGS_STORAGE_KEY);
+    window.localStorage.removeItem(SETTINGS_STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_CADENZA_SETTINGS_KEY);
+    window.localStorage.removeItem(LEGACY_SONARA_SETTINGS_KEY);
+    window.localStorage.removeItem(LEGACY_SETTINGS_STORAGE_KEY);
+  } catch {
+    // Ignore storage cleanup errors
+  }
+}
+
+function saveScopedSettings(next: AppSettings, scopeKey?: string): void {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.setItem(getScopedSettingsKey(scopeKey), JSON.stringify(next));
+    }
+    purgeLegacyLocalSettings();
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+function loadInitialSettings(scopeKey?: string): AppSettings {
+  try {
+    const key = getScopedSettingsKey(scopeKey);
+    const session = typeof window !== 'undefined' ? window.sessionStorage : null;
+    const local = typeof window !== 'undefined' ? window.localStorage : null;
+    let raw = session?.getItem(key) || null;
+    if (!raw && local) {
+      raw =
+        local.getItem(key) ||
+        local.getItem(SETTINGS_STORAGE_KEY) ||
+        local.getItem(LEGACY_CADENZA_SETTINGS_KEY) ||
+        local.getItem(LEGACY_SONARA_SETTINGS_KEY) ||
+        local.getItem(LEGACY_SETTINGS_STORAGE_KEY);
+      if (raw && session) {
+        session.setItem(key, raw);
+      }
+      purgeLegacyLocalSettings();
+    }
     if (!raw) return DEFAULT_SETTINGS;
-    const parsed = JSON.parse(raw);
-    const savedHex = typeof parsed.accentPresetHex === 'string' ? parsed.accentPresetHex : '';
+    const parsed = safeJsonParse<Record<string, unknown>>(raw);
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_SETTINGS;
+    const savedHex = sanitizeHexColor(parsed.accentPresetHex, DEFAULT_SETTINGS.accentPresetHex);
     const resolvedHex =
-      !savedHex ||
-      savedHex.toLowerCase() === '#10b981' ||
-      savedHex.toLowerCase() === '#f43f5e'
+      savedHex.toLowerCase() === '#10b981' || savedHex.toLowerCase() === '#f43f5e'
         ? DEFAULT_SETTINGS.accentPresetHex
         : savedHex;
     return {
@@ -173,8 +216,9 @@ function loadInitialSettings(): AppSettings {
         typeof parsed.autoplayEndlessQueue === 'boolean'
           ? parsed.autoplayEndlessQueue
           : DEFAULT_SETTINGS.autoplayEndlessQueue,
-      defaultPlayerView: 'artwork',
-      audioEnhancement: sanitizeAudioEnhancement(parsed.audioEnhancement),
+      audioEnhancement: sanitizeAudioEnhancement(
+        parsed.audioEnhancement as Partial<AudioEnhancementSettings> | undefined
+      ),
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -208,16 +252,18 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [playbackRate, setPlaybackRateState] = useState<number>(1);
   const [sleepTimerEndsAt, setSleepTimerEndsAt] = useState<number | null>(null);
   const [sleepTimerRemainingSec, setSleepTimerRemainingSec] = useState<number | null>(null);
-  const [settings, setSettings] = useState<AppSettings>(() => loadInitialSettings());
+  const initialDeviceScope = useMemo(() => ensureAutoDeviceLogin().profile.id, []);
+  const activeScopeKeyRef = useRef<string>(initialDeviceScope);
+  const [settings, setSettings] = useState<AppSettings>(() =>
+    loadInitialSettings(initialDeviceScope)
+  );
   const [playerExpanded, setPlayerExpandedState] = useState<boolean>(false);
-  const [mediaViewMode, setMediaViewMode] = useState<'artwork'>('artwork');
   const [playerSideTab, setPlayerSideTab] = useState<'queue' | 'lyrics'>('queue');
   const [queueDrawerOpen, setQueueDrawerOpen] = useState<boolean>(false);
   const [palette, setPalette] = useState<DynamicThemePalette>(() =>
-    buildPaletteFromHex(loadInitialSettings().accentPresetHex)
+    buildPaletteFromHex(loadInitialSettings(initialDeviceScope).accentPresetHex)
   );
   const [recentlyPlayed, setRecentlyPlayed] = useState<UnifiedTrack[]>([]);
-  const initialDeviceScope = useMemo(() => ensureAutoDeviceLogin().profile.id, []);
   const [tastePreferences, setTastePreferences] = useState<UserTastePreferences>(() =>
     loadTastePreferences(initialDeviceScope)
   );
@@ -308,11 +354,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const updateSettings = useCallback((partial: Partial<AppSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...partial };
-      try {
-        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage write errors
-      }
+      saveScopedSettings(next, activeScopeKeyRef.current);
       return next;
     });
   }, []);
@@ -369,9 +411,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           nowPreferred = true;
           nextArtists = [
             {
-              name: cleanName,
-              imageUrl: artist.imageUrl,
-              genreTag: artist.genreTag,
+              name: cleanName.slice(0, 80),
+              imageUrl:
+                sanitizeDisplayUrl(artist.imageUrl, '', {
+                  allowRelative: true,
+                  allowSafeDataImage: true,
+                }) || undefined,
+              genreTag: artist.genreTag ? artist.genreTag.trim().slice(0, 48) : undefined,
               addedAt: Date.now(),
             },
             ...prev.preferredArtists,
@@ -401,11 +447,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         audioEnhancement: mergedEnhancement,
       };
-      try {
-        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage write errors
-      }
+      saveScopedSettings(next, activeScopeKeyRef.current);
       return next;
     });
   }, []);
@@ -428,7 +470,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
     let measured: number | null = null;
     if (track.source === 'local' && track.localBlobKey) {
-      measured = await measureLocalTrackLoudnessLufs(track.localBlobKey);
+      measured = await measureLocalTrackLoudnessLufs(
+        track.localBlobKey,
+        activeScopeKeyRef.current
+      );
     } else if (track.source === 'youtube') {
       measured = await fetchTrackLoudnessLufs(track.title, track.artist);
     }
@@ -707,7 +752,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, [settings.audioEnhancement, activeTrackLoudnessLufs, volume, applyDspParametersToGraph]);
 
   const setPlayerExpanded = useCallback((expanded: boolean) => {
-    setMediaViewMode('artwork');
     setPlayerExpandedState(expanded);
   }, []);
 
@@ -726,16 +770,45 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Hydrate persistent Continue Listening history on startup
+  // Hydrate persistent Continue Listening history scoped to active account
   useEffect(() => {
-    getRecentlyPlayedTracks(20)
+    getRecentlyPlayedTracks(20, activeScopeKeyRef.current)
       .then((items) => setRecentlyPlayed(items))
+      .catch(() => {});
+  }, []);
+
+  const syncAccountScope = useCallback((nextScopeRaw: string) => {
+    const nextScope = normalizeScopeKey(nextScopeRaw);
+    const prevScope = activeScopeKeyRef.current;
+    if (prevScope === nextScope) return;
+
+    revokeScopedObjectUrls(prevScope);
+    activeScopeKeyRef.current = nextScope;
+    tasteScopeKeyRef.current = nextScope;
+    lyricsCacheRef.current.clear();
+    trackLoudnessMapRef.current.clear();
+
+    const scopedSettings = loadInitialSettings(nextScope);
+    setSettings(scopedSettings);
+    if (!scopedSettings.dynamicColors) {
+      const nextPal = buildPaletteFromHex(scopedSettings.accentPresetHex);
+      setPalette(nextPal);
+      applyPaletteToDocument(nextPal);
+    }
+
+    setRecentlyPlayed([]);
+    getRecentlyPlayedTracks(20, nextScope)
+      .then((items) => {
+        if (activeScopeKeyRef.current === nextScope) {
+          setRecentlyPlayed(items);
+        }
+      })
       .catch(() => {});
   }, []);
 
   const removeFromRecentlyPlayed = useCallback(async (track: UnifiedTrack) => {
     try {
-      const updated = await removeRecentlyPlayedTrack(track, 20);
+      const updated = await removeRecentlyPlayedTrack(track, 20, activeScopeKeyRef.current);
       setRecentlyPlayed(updated);
     } catch {
       // Ignore IndexedDB error
@@ -744,7 +817,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const clearRecentlyPlayed = useCallback(async () => {
     try {
-      await clearRecentlyPlayedTracks();
+      await clearRecentlyPlayedTracks(activeScopeKeyRef.current);
       setRecentlyPlayed([]);
     } catch {
       // Ignore IndexedDB error
@@ -1157,8 +1230,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setCurrentTime(0);
     setDuration(currentTrack.durationSeconds || 0);
 
-    recordRecentlyPlayedTrack(currentTrack, 20)
-      .then((updated) => setRecentlyPlayed(updated))
+    const playbackScope = activeScopeKeyRef.current;
+    recordRecentlyPlayedTrack(currentTrack, 20, playbackScope)
+      .then((updated) => {
+        if (activeScopeKeyRef.current === playbackScope) {
+          setRecentlyPlayed(updated);
+        }
+      })
       .catch(() => {});
 
     let cancelled = false;
@@ -1186,7 +1264,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
       if (currentTrack.localBlobKey && audioRef.current) {
         setIsBuffering(true);
-        getLocalAudioObjectUrl(currentTrack.localBlobKey)
+        getLocalAudioObjectUrl(currentTrack.localBlobKey, activeScopeKeyRef.current)
           .then((url) => {
             if (cancelled || !audioRef.current) return;
             if (!url) {
@@ -1229,7 +1307,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             const offlineMatch = await findLocalTrackByVideoIdOrSig(
               currentTrack.youtubeVideoId,
               currentTrack.title,
-              currentTrack.artist
+              currentTrack.artist,
+              activeScopeKeyRef.current
             );
             if (cancelled) return;
             if (offlineMatch?.localBlobKey) {
@@ -1505,7 +1584,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const resolveLyrics = async () => {
       try {
         if (currentTrack.localBlobKey) {
-          const offlineLyrics = await getLocalTrackLyrics(currentTrack.localBlobKey);
+          const offlineLyrics = await getLocalTrackLyrics(
+            currentTrack.localBlobKey,
+            activeScopeKeyRef.current
+          );
           if (cancelled) return;
           if (offlineLyrics && offlineLyrics.lines.length > 0) {
             lyricsCacheRef.current.set(sigKey, offlineLyrics);
@@ -1524,7 +1606,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         setLyrics(payload);
 
         if (currentTrack.localBlobKey && payload.lines.length > 0) {
-          saveLocalTrackLyrics(currentTrack.localBlobKey, payload).catch(() => {});
+          saveLocalTrackLyrics(
+            currentTrack.localBlobKey,
+            payload,
+            activeScopeKeyRef.current
+          ).catch(() => {});
         }
       } catch {
         if (!cancelled) {
@@ -1963,7 +2049,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       playbackRate,
       sleepTimerRemainingSec,
       playerExpanded,
-      mediaViewMode,
       playerSideTab,
       queueDrawerOpen,
       palette,
@@ -1984,6 +2069,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       recentlyPlayed,
       removeFromRecentlyPlayed,
       clearRecentlyPlayed,
+      syncAccountScope,
       lyrics,
       isLoadingLyrics,
       isAutoQueueLoading,
@@ -2000,7 +2086,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setPlaybackRate,
       setSleepTimerMinutes,
       setPlayerExpanded,
-      setMediaViewMode,
       setPlayerSideTab,
       setQueueDrawerOpen,
       playQueueAtIndex,
@@ -2027,7 +2112,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       playbackRate,
       sleepTimerRemainingSec,
       playerExpanded,
-      mediaViewMode,
       playerSideTab,
       queueDrawerOpen,
       palette,
@@ -2047,6 +2131,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       recentlyPlayed,
       removeFromRecentlyPlayed,
       clearRecentlyPlayed,
+      syncAccountScope,
       lyrics,
       isLoadingLyrics,
       isAutoQueueLoading,

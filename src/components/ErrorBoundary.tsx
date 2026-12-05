@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
+import { redactPiiText } from '../utils/security';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -20,16 +21,17 @@ export class ErrorBoundary extends React.Component<
     try {
       const parsed = JSON.parse(readable);
       if (parsed?.error) {
-        readable = `Sync permission issue (${parsed.operationType || 'read'}): ${parsed.error}`;
+        readable = `Sync permission issue (${String(parsed.operationType || 'read')}): ${String(parsed.error)}`;
       }
     } catch {
       // Keep original error message
     }
-    return { hasError: true, message: readable };
+    const clean = redactPiiText(readable).slice(0, 220);
+    return { hasError: true, message: clean || 'An unexpected error occurred.' };
   }
 
   componentDidCatch(error: Error) {
-    console.error('Cadenza UI boundary caught error:', error);
+    console.error('Cadenza UI boundary caught error:', redactPiiText(error?.message || 'Unknown UI error'));
   }
 
   render() {
