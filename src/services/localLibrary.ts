@@ -97,43 +97,51 @@ async function cacheCoverArtworkAsDataUrl(url: string): Promise<string> {
 
 function openLibraryDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = (event) => {
-      const db = req.result;
-      const upgradeTx = req.transaction;
-      if (!db.objectStoreNames.contains(LIKED_STORE)) {
-        db.createObjectStore(LIKED_STORE, { keyPath: 'id' });
-      }
-      if (!db.objectStoreNames.contains(PLAYLIST_STORE)) {
-        db.createObjectStore(PLAYLIST_STORE, { keyPath: 'id' });
-      }
-      if (!db.objectStoreNames.contains(PROFILE_LIKED_STORE)) {
-        db.createObjectStore(PROFILE_LIKED_STORE, { keyPath: 'scopedId' });
-      }
-      if (!db.objectStoreNames.contains(PROFILE_PLAYLIST_STORE)) {
-        db.createObjectStore(PROFILE_PLAYLIST_STORE, { keyPath: 'scopedId' });
-      }
-      if (!db.objectStoreNames.contains(RECENT_STORE)) {
-        db.createObjectStore(RECENT_STORE, { keyPath: 'historyKey' });
-      } else if (event.oldVersion > 0 && event.oldVersion < 5 && upgradeTx) {
-        upgradeTx.objectStore(RECENT_STORE).clear();
-      }
-      if (!db.objectStoreNames.contains(DOWNLOADS_STORE)) {
-        db.createObjectStore(DOWNLOADS_STORE, { keyPath: 'downloadKey' });
-      } else if (event.oldVersion > 0 && event.oldVersion < 5 && upgradeTx) {
-        upgradeTx.objectStore(DOWNLOADS_STORE).clear();
-      }
-      if (!db.objectStoreNames.contains(SCOPED_RECENT_STORE)) {
-        const recentStore = db.createObjectStore(SCOPED_RECENT_STORE, { keyPath: 'scopedKey' });
-        recentStore.createIndex('scopeKey', 'scopeKey', { unique: false });
-      }
-      if (!db.objectStoreNames.contains(SCOPED_DOWNLOADS_STORE)) {
-        const dlStore = db.createObjectStore(SCOPED_DOWNLOADS_STORE, { keyPath: 'scopedKey' });
-        dlStore.createIndex('scopeKey', 'scopeKey', { unique: false });
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB is unavailable in this browsing context.'));
+      return;
+    }
+    try {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (event) => {
+        const db = req.result;
+        const upgradeTx = req.transaction;
+        if (!db.objectStoreNames.contains(LIKED_STORE)) {
+          db.createObjectStore(LIKED_STORE, { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains(PLAYLIST_STORE)) {
+          db.createObjectStore(PLAYLIST_STORE, { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains(PROFILE_LIKED_STORE)) {
+          db.createObjectStore(PROFILE_LIKED_STORE, { keyPath: 'scopedId' });
+        }
+        if (!db.objectStoreNames.contains(PROFILE_PLAYLIST_STORE)) {
+          db.createObjectStore(PROFILE_PLAYLIST_STORE, { keyPath: 'scopedId' });
+        }
+        if (!db.objectStoreNames.contains(RECENT_STORE)) {
+          db.createObjectStore(RECENT_STORE, { keyPath: 'historyKey' });
+        } else if (event.oldVersion > 0 && event.oldVersion < 5 && upgradeTx) {
+          upgradeTx.objectStore(RECENT_STORE).clear();
+        }
+        if (!db.objectStoreNames.contains(DOWNLOADS_STORE)) {
+          db.createObjectStore(DOWNLOADS_STORE, { keyPath: 'downloadKey' });
+        } else if (event.oldVersion > 0 && event.oldVersion < 5 && upgradeTx) {
+          upgradeTx.objectStore(DOWNLOADS_STORE).clear();
+        }
+        if (!db.objectStoreNames.contains(SCOPED_RECENT_STORE)) {
+          const recentStore = db.createObjectStore(SCOPED_RECENT_STORE, { keyPath: 'scopedKey' });
+          recentStore.createIndex('scopeKey', 'scopeKey', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(SCOPED_DOWNLOADS_STORE)) {
+          const dlStore = db.createObjectStore(SCOPED_DOWNLOADS_STORE, { keyPath: 'scopedKey' });
+          dlStore.createIndex('scopeKey', 'scopeKey', { unique: false });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    } catch (err) {
+      reject(err);
+    }
   });
 }
 

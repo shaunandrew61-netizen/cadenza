@@ -6,7 +6,6 @@ import os from 'os';
 import path from 'path';
 import dns from 'dns/promises';
 import { spawn } from 'child_process';
-import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import {
   ARTWORK_ALLOWED_HOSTS,
@@ -21,9 +20,9 @@ import {
   sanitizeSearchTerm,
   sanitizeTrackNumericId,
   validateMediaStreamUrl,
-} from './server/security';
+} from './server/security.ts';
 
-const SERVER_APP_VERSION = '2.4.0';
+const SERVER_APP_VERSION = '2.5.0';
 
 interface ServerTrack {
   id: string;
@@ -2216,7 +2215,9 @@ async function startServer() {
     res.json({
       name: 'Cadenza',
       version: SERVER_APP_VERSION,
+      minSupportedVersion: SERVER_APP_VERSION,
       iconVersion: 'v2',
+      cachePrefix: 'cadenza-v2-5',
     });
   });
 
@@ -2317,6 +2318,7 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
@@ -2366,7 +2368,7 @@ async function startServer() {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
-      res.send(`${swBody}\n/* sonara-sw-version:${SERVER_APP_VERSION} */\n`);
+      res.send(`${swBody}\n/* cadenza-sw-version:${SERVER_APP_VERSION} */\n`);
     };
 
     app.get(['/sw.js', '/service-worker.js'], async (_req, res) => {
@@ -2406,7 +2408,7 @@ async function startServer() {
           );
         }
         const body = Buffer.concat(chunks).toString('utf8');
-        const stamped = `${body}\n/* sonara-sw-version:${SERVER_APP_VERSION} */\n`;
+        const stamped = `${body}\n/* cadenza-sw-version:${SERVER_APP_VERSION} */\n`;
         res.removeHeader('Content-Length');
         res.removeHeader('ETag');
         return originalEnd(stamped, 'utf8', cb);
@@ -2476,14 +2478,25 @@ async function startServer() {
     };
 
     app.get(['/', '/index.html'], sendSeoIndexHtml);
-    app.get('/service-worker.js', (_req, res) => {
+    const sendProductionSw = (_req: express.Request, res: express.Response) => {
       res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.sendFile(path.join(distPath, 'sw.js'));
-    });
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      const swPath = path.join(distPath, 'sw.js');
+      try {
+        const rawSw = fs.readFileSync(swPath, 'utf8');
+        res.send(`${rawSw}\n/* cadenza-sw-version:${SERVER_APP_VERSION} */\n`);
+      } catch {
+        res.sendFile(swPath);
+      }
+    };
+    app.get(['/sw.js', '/service-worker.js'], sendProductionSw);
     app.get('/manifest.json', (_req, res) => {
       res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.sendFile(path.join(distPath, 'manifest.webmanifest'));
     });
     app.use(

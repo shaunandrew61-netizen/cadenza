@@ -48,14 +48,23 @@ export class ErrorBoundary extends React.Component<
             <p className="text-xs text-[#A9A5C7] leading-relaxed break-words">
               {this.state.message}
             </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="min-h-[42px] px-5 py-2 rounded-xl bg-gradient-to-r from-[#8A2BE2] to-[#D946EF] text-white text-xs font-bold inline-flex items-center gap-2 hover:opacity-95 transition-opacity"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Reload Cadenza</span>
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, message: '' })}
+                className="min-h-[42px] px-5 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 text-[#F8F9FF] text-xs font-bold inline-flex items-center gap-2 transition-colors"
+              >
+                <span>Try Again</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="min-h-[42px] px-5 py-2 rounded-xl bg-gradient-to-r from-[#8A2BE2] to-[#D946EF] text-white text-xs font-bold inline-flex items-center gap-2 hover:opacity-95 transition-opacity"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Reload Cadenza</span>
+              </button>
+            </div>
           </div>
         </div>
       );

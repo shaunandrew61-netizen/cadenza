@@ -1,33 +1,105 @@
 import { registerSW } from 'virtual:pwa-register';
+import {
+  APP_VERSION,
+  LEGACY_VERSION_STORAGE_KEYS,
+  RELOAD_GUARD_KEY,
+  UPGRADED_FROM_KEY,
+  VERSION_STORAGE_KEY,
+  compareSemver,
+  isCanonicalSwScriptUrl,
+  isLegacyOrStaleCacheName,
+  isLegacySwScriptUrl,
+  resolveMigrationSourceVersion,
+  shouldAutoReloadForUpdate,
+} from './appUpdatePolicy';
 
-export const APP_VERSION = '2.4.0';
-const VERSION_STORAGE_KEY = 'sonara_app_version';
-const RELOAD_GUARD_KEY = 'sonara_sw_reloaded_at';
+export { APP_VERSION };
 
-const PRESERVED_CACHE_PREFIXES = [
-  'sonara-v2',
-  'google-fonts-cache',
-  'gstatic-fonts-cache',
-];
+export type AppUpdateStatus = 'idle' | 'checking' | 'update-available' | 'updating' | 'up-to-date';
 
-function shouldKeepCache(cacheName: string): boolean {
-  return PRESERVED_CACHE_PREFIXES.some((prefix) => cacheName.startsWith(prefix));
+export interface AppUpdateSnapshot {
+  currentVersion: string;
+  availableVersion: string | null;
+  status: AppUpdateStatus;
+  dismissed: boolean;
+  upgradedFromVersion: string | null;
+  lastCheckedAt: number | null;
+}
+
+let updateSnapshot: AppUpdateSnapshot = {
+  currentVersion: APP_VERSION,
+  availableVersion: null,
+  status: 'idle',
+  dismissed: false,
+  upgradedFromVersion: null,
+  lastCheckedAt: null,
+};
+
+const listeners = new Set<() => void>();
+let playbackActive = false;
+let updaterInitialized = false;
+let updateCheckInFlight: Promise<'updating' | 'up-to-date' | 'unsupported'> | null = null;
+let lastServerVersionCheckAt = 0;
+
+function emitSnapshot(patch: Partial<AppUpdateSnapshot>): void {
+  updateSnapshot = { ...updateSnapshot, ...patch };
+  listeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // Ignore subscriber errors
+    }
+  });
+}
+
+export function getAppUpdateSnapshot(): AppUpdateSnapshot {
+  return updateSnapshot;
+}
+
+export function subscribeAppUpdate(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function isEmbeddedPreview(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export function setAppUpdatePlaybackActive(isPlaying: boolean): void {
+  playbackActive = Boolean(isPlaying);
+}
+
+export function dismissAppUpdateBanner(): void {
+  emitSnapshot({ dismissed: true });
+}
+
+export function consumeUpgradedFromVersion(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const value = window.sessionStorage.getItem(UPGRADED_FROM_KEY);
+    if (value) {
+      window.sessionStorage.removeItem(UPGRADED_FROM_KEY);
+      emitSnapshot({ upgradedFromVersion: value });
+      return value;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
 }
 
 export async function purgeLegacyAppCaches(forceAllAppCaches = false): Promise<number> {
   if (typeof caches === 'undefined') return 0;
   try {
     const keys = await caches.keys();
-    const targets = keys.filter((key) => {
-      if (forceAllAppCaches) {
-        if (key.startsWith('google-fonts-cache') || key.startsWith('gstatic-fonts-cache')) {
-          return false;
-        }
-        return true;
-      }
-      if (key.includes('precache') && !key.startsWith('sonara-v2')) return true;
-      return !shouldKeepCache(key);
-    });
+    const targets = keys.filter((key) => isLegacyOrStaleCacheName(key, forceAllAppCaches));
     await Promise.all(targets.map((key) => caches.delete(key)));
     return targets.length;
   } catch {
@@ -35,60 +107,195 @@ export async function purgeLegacyAppCaches(forceAllAppCaches = false): Promise<n
   }
 }
 
-export async function runAppUpdateMigration(): Promise<void> {
+export async function runAppUpdateMigration(): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
   try {
-    const prevVersion = window.localStorage.getItem(VERSION_STORAGE_KEY);
-    if (prevVersion !== APP_VERSION) {
-      await purgeLegacyAppCaches(true);
-      window.localStorage.setItem(VERSION_STORAGE_KEY, APP_VERSION);
+    const currentStorageVersion = window.localStorage.getItem(VERSION_STORAGE_KEY);
+    const legacySonaraVersion = window.localStorage.getItem(LEGACY_VERSION_STORAGE_KEYS[0]);
+    const legacyVelotuneVersion = window.localStorage.getItem(LEGACY_VERSION_STORAGE_KEYS[1]);
+
+    if (currentStorageVersion === APP_VERSION) {
+      for (const legacyKey of LEGACY_VERSION_STORAGE_KEYS) {
+        window.localStorage.removeItem(legacyKey);
+      }
+      await purgeLegacyAppCaches(false);
+      return null;
     }
+
+    let hadLegacyCaches = false;
+    if (typeof caches !== 'undefined') {
+      try {
+        const keys = await caches.keys();
+        hadLegacyCaches = keys.some((key) => isLegacyOrStaleCacheName(key, false));
+      } catch {
+        hadLegacyCaches = false;
+      }
+    }
+
+    const upgradedFrom = resolveMigrationSourceVersion({
+      currentStorageVersion,
+      legacySonaraVersion,
+      legacyVelotuneVersion,
+      hadLegacyCaches,
+    });
+
+    await purgeLegacyAppCaches(true);
+    window.localStorage.setItem(VERSION_STORAGE_KEY, APP_VERSION);
+    for (const legacyKey of LEGACY_VERSION_STORAGE_KEYS) {
+      window.localStorage.removeItem(legacyKey);
+    }
+
+    if (upgradedFrom) {
+      try {
+        window.sessionStorage.setItem(UPGRADED_FROM_KEY, upgradedFrom);
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
+      emitSnapshot({ upgradedFromVersion: upgradedFrom });
+    }
+    return upgradedFrom;
   } catch {
-    // Ignore storage/cache restrictions
+    return null;
   }
 }
 
-function reloadOnceForUpdate(): void {
+function reloadOnceForUpdate(userInitiated = false): boolean {
+  if (
+    !shouldAutoReloadForUpdate({
+      isPlaying: playbackActive,
+      embeddedPreview: isEmbeddedPreview(),
+      userInitiated,
+    })
+  ) {
+    return false;
+  }
+
   try {
     const now = Date.now();
     const lastReload = Number(window.sessionStorage.getItem(RELOAD_GUARD_KEY) || '0');
-    if (now - lastReload < 8000) return;
+    if (now - lastReload < 8000) return false;
     window.sessionStorage.setItem(RELOAD_GUARD_KEY, String(now));
   } catch {
     // Ignore sessionStorage errors
   }
+
   window.location.reload();
+  return true;
+}
+
+function stageSafeUpdateBanner(targetVersion: string | null = null): void {
+  emitSnapshot({
+    status: 'update-available',
+    availableVersion: targetVersion || APP_VERSION,
+    dismissed: false,
+  });
 }
 
 function promoteWaitingWorker(registration: ServiceWorkerRegistration): boolean {
   if (registration.waiting) {
-    registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-    return true;
+    try {
+      registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+      return true;
+    } catch {
+      return false;
+    }
   }
   return false;
 }
 
+export async function reconcileLegacyServiceWorkers(): Promise<void> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    if (registrations.length === 0) return;
+
+    const canonicalActive = registrations.some((reg) => {
+      const url = reg.active?.scriptURL || reg.waiting?.scriptURL || reg.installing?.scriptURL || '';
+      return isCanonicalSwScriptUrl(url) && Boolean(reg.active);
+    });
+
+    await Promise.all(
+      registrations.map(async (reg) => {
+        const scriptUrl =
+          reg.active?.scriptURL || reg.waiting?.scriptURL || reg.installing?.scriptURL || '';
+        if (canonicalActive && isLegacySwScriptUrl(scriptUrl)) {
+          await reg.unregister().catch(() => {});
+          return;
+        }
+        await reg.update().catch(() => {});
+      })
+    );
+  } catch {
+    // Ignore unsupported registration environments
+  }
+}
+
+function handleDetectedUpdate(targetVersion: string | null = null, userInitiated = false): void {
+  const canAutoReload = shouldAutoReloadForUpdate({
+    isPlaying: playbackActive,
+    embeddedPreview: isEmbeddedPreview(),
+    userInitiated,
+  });
+
+  if (!canAutoReload) {
+    if (!isEmbeddedPreview() || userInitiated) {
+      stageSafeUpdateBanner(targetVersion);
+    }
+    return;
+  }
+
+  emitSnapshot({
+    status: 'updating',
+    availableVersion: targetVersion || APP_VERSION,
+  });
+  reloadOnceForUpdate(userInitiated);
+}
+
 function attachRegistrationLifecycle(registration: ServiceWorkerRegistration): void {
-  promoteWaitingWorker(registration);
+  if (registration.waiting) {
+    if (
+      shouldAutoReloadForUpdate({
+        isPlaying: playbackActive,
+        embeddedPreview: isEmbeddedPreview(),
+        userInitiated: false,
+      })
+    ) {
+      promoteWaitingWorker(registration);
+    } else if (!isEmbeddedPreview()) {
+      stageSafeUpdateBanner(APP_VERSION);
+    }
+  }
 
   registration.addEventListener('updatefound', () => {
     const installing = registration.installing;
     if (!installing) return;
     installing.addEventListener('statechange', () => {
       if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-        promoteWaitingWorker(registration);
+        if (
+          shouldAutoReloadForUpdate({
+            isPlaying: playbackActive,
+            embeddedPreview: isEmbeddedPreview(),
+            userInitiated: false,
+          })
+        ) {
+          promoteWaitingWorker(registration);
+        } else if (!isEmbeddedPreview()) {
+          stageSafeUpdateBanner(APP_VERSION);
+        }
       }
     });
   });
 }
 
-let updateCheckInFlight: Promise<'updating' | 'up-to-date' | 'unsupported'> | null = null;
-let lastServerVersionCheckAt = 0;
-
-async function checkServerVersionMismatch(force = false): Promise<boolean> {
-  if (typeof fetch === 'undefined') return false;
+async function checkServerVersionMismatch(
+  force = false
+): Promise<{ mismatch: boolean; serverVersion: string | null }> {
+  if (typeof fetch === 'undefined') {
+    return { mismatch: false, serverVersion: null };
+  }
   const now = Date.now();
   if (!force && now - lastServerVersionCheckAt < 15_000) {
-    return false;
+    return { mismatch: false, serverVersion: null };
   }
   lastServerVersionCheckAt = now;
 
@@ -97,45 +304,80 @@ async function checkServerVersionMismatch(force = false): Promise<boolean> {
       cache: 'no-store',
       headers: { 'Cache-Control': 'no-cache' },
     });
-    if (!res.ok) return false;
+    if (!res.ok) return { mismatch: false, serverVersion: null };
     const payload = (await res.json()) as { version?: string };
-    return Boolean(payload?.version && payload.version !== APP_VERSION);
+    const serverVersion = typeof payload?.version === 'string' ? payload.version.trim() : null;
+    if (!serverVersion) return { mismatch: false, serverVersion: null };
+
+    const mismatch = serverVersion !== APP_VERSION && compareSemver(serverVersion, APP_VERSION) >= 0;
+    return { mismatch, serverVersion };
   } catch {
-    return false;
+    return { mismatch: false, serverVersion: null };
   }
 }
 
-async function applyFullClientUpdate(): Promise<void> {
+async function applyFullClientUpdate(
+  userInitiated = false,
+  targetVersion: string | null = null
+): Promise<void> {
   await purgeLegacyAppCaches(true);
   try {
     window.localStorage.removeItem(VERSION_STORAGE_KEY);
+    for (const legacyKey of LEGACY_VERSION_STORAGE_KEYS) {
+      window.localStorage.removeItem(legacyKey);
+    }
   } catch {
     // Ignore storage errors
   }
+
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     try {
       const registrations = await navigator.serviceWorker.getRegistrations();
       await Promise.all(
         registrations.map(async (reg) => {
-          promoteWaitingWorker(reg);
+          if (userInitiated || !playbackActive) {
+            promoteWaitingWorker(reg);
+          }
           await reg.update().catch(() => {});
-          promoteWaitingWorker(reg);
+          if (userInitiated || !playbackActive) {
+            promoteWaitingWorker(reg);
+          }
         })
       );
     } catch {
       // Ignore registration errors
     }
   }
-  reloadOnceForUpdate();
+
+  handleDetectedUpdate(targetVersion, userInitiated);
+}
+
+export async function applyPendingAppUpdateNow(): Promise<void> {
+  const targetVersion = updateSnapshot.availableVersion || APP_VERSION;
+  emitSnapshot({ status: 'updating', dismissed: false });
+  await applyFullClientUpdate(true, targetVersion);
 }
 
 export function initAutoAppUpdater(): void {
+  if (updaterInitialized) return;
+  updaterInitialized = true;
+
   void runAppUpdateMigration();
 
   const runServerVersionSync = async () => {
-    const mismatch = await checkServerVersionMismatch(false);
+    const { mismatch, serverVersion } = await checkServerVersionMismatch(false);
     if (mismatch) {
-      await applyFullClientUpdate();
+      if (
+        shouldAutoReloadForUpdate({
+          isPlaying: playbackActive,
+          embeddedPreview: isEmbeddedPreview(),
+          userInitiated: false,
+        })
+      ) {
+        await applyFullClientUpdate(false, serverVersion);
+      } else if (!isEmbeddedPreview()) {
+        stageSafeUpdateBanner(serverVersion);
+      }
     }
   };
 
@@ -146,20 +388,21 @@ export function initAutoAppUpdater(): void {
   }
 
   const hadController = Boolean(navigator.serviceWorker.controller);
-  let controllerReloaded = false;
+  let controllerHandled = false;
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || controllerReloaded) return;
-    controllerReloaded = true;
-    reloadOnceForUpdate();
+    if (!hadController || controllerHandled) return;
+    controllerHandled = true;
+    handleDetectedUpdate(APP_VERSION, false);
   });
+
+  void reconcileLegacyServiceWorkers();
 
   navigator.serviceWorker
     .getRegistrations()
     .then((registrations) => {
       registrations.forEach((reg) => {
         attachRegistrationLifecycle(reg);
-        reg.update().catch(() => {});
       });
     })
     .catch(() => {});
@@ -170,11 +413,28 @@ export function initAutoAppUpdater(): void {
       navigator.serviceWorker
         .getRegistration()
         .then((reg) => {
-          if (reg && !promoteWaitingWorker(reg)) {
-            reloadOnceForUpdate();
+          if (
+            reg &&
+            shouldAutoReloadForUpdate({
+              isPlaying: playbackActive,
+              embeddedPreview: isEmbeddedPreview(),
+              userInitiated: false,
+            })
+          ) {
+            if (!promoteWaitingWorker(reg)) {
+              handleDetectedUpdate(APP_VERSION, false);
+            }
+          } else if (!isEmbeddedPreview()) {
+            stageSafeUpdateBanner(APP_VERSION);
           }
         })
         .catch(() => {});
+    },
+    onNeedReload() {
+      handleDetectedUpdate(APP_VERSION, false);
+    },
+    onRegisterError() {
+      // Ignore registration errors in restricted preview iframes
     },
     onRegisteredSW(_swUrl, registration) {
       if (!registration) return;
@@ -182,8 +442,8 @@ export function initAutoAppUpdater(): void {
 
       const triggerUpdateCheck = () => {
         void runServerVersionSync();
+        void reconcileLegacyServiceWorkers();
         registration.update().catch(() => {});
-        promoteWaitingWorker(registration);
       };
 
       triggerUpdateCheck();
@@ -202,21 +462,27 @@ export function initAutoAppUpdater(): void {
 export async function checkForAppUpdate(): Promise<'updating' | 'up-to-date' | 'unsupported'> {
   if (updateCheckInFlight) return updateCheckInFlight;
 
+  emitSnapshot({ status: 'checking', lastCheckedAt: Date.now() });
+
   updateCheckInFlight = (async () => {
     try {
-      const hasNewServerVersion = await checkServerVersionMismatch(true);
-      if (hasNewServerVersion) {
-        await applyFullClientUpdate();
+      const { mismatch, serverVersion } = await checkServerVersionMismatch(true);
+      if (mismatch) {
+        await applyFullClientUpdate(true, serverVersion);
         return 'updating';
       }
 
       if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+        emitSnapshot({ status: 'up-to-date' });
         return 'unsupported';
       }
 
       await purgeLegacyAppCaches(false);
+      await reconcileLegacyServiceWorkers();
+
       const registrations = await navigator.serviceWorker.getRegistrations();
       if (registrations.length === 0) {
+        emitSnapshot({ status: 'up-to-date' });
         return 'up-to-date';
       }
 
@@ -226,13 +492,20 @@ export async function checkForAppUpdate(): Promise<'updating' | 'up-to-date' | '
           foundPending = true;
         }
         await reg.update().catch(() => {});
-        if (promoteWaitingWorker(reg) || Boolean(reg.installing)) {
+        if (promoteWaitingWorker(reg) || Boolean(reg.installing) || Boolean(reg.waiting)) {
           foundPending = true;
         }
       }
 
-      return foundPending ? 'updating' : 'up-to-date';
+      if (foundPending) {
+        stageSafeUpdateBanner(APP_VERSION);
+        return 'updating';
+      }
+
+      emitSnapshot({ status: 'up-to-date', availableVersion: null });
+      return 'up-to-date';
     } catch {
+      emitSnapshot({ status: 'up-to-date' });
       return 'up-to-date';
     } finally {
       updateCheckInFlight = null;

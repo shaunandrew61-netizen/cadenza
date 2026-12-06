@@ -22,30 +22,38 @@ function buildScopedRecordKey(scopeKey: string, rawKey: string): string {
 
 function openVaultDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB is unavailable in this browsing context.'));
+      return;
+    }
+    try {
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
 
-    request.onupgradeneeded = (event) => {
-      const db = request.result;
-      const tx = request.transaction;
-      let store: IDBObjectStore;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        store = db.createObjectStore(STORE_NAME, { keyPath: 'key' });
-        store.createIndex('addedAt', 'addedAt', { unique: false });
-        store.createIndex('scopeKey', 'scopeKey', { unique: false });
-      } else if (tx) {
-        store = tx.objectStore(STORE_NAME);
-        if (!store.indexNames.contains('scopeKey')) {
+      request.onupgradeneeded = (event) => {
+        const db = request.result;
+        const tx = request.transaction;
+        let store: IDBObjectStore;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          store = db.createObjectStore(STORE_NAME, { keyPath: 'key' });
+          store.createIndex('addedAt', 'addedAt', { unique: false });
           store.createIndex('scopeKey', 'scopeKey', { unique: false });
+        } else if (tx) {
+          store = tx.objectStore(STORE_NAME);
+          if (!store.indexNames.contains('scopeKey')) {
+            store.createIndex('scopeKey', 'scopeKey', { unique: false });
+          }
+          // Strict isolation: purge legacy un-scoped vault records on upgrade from v1
+          if (event.oldVersion > 0 && event.oldVersion < 2) {
+            store.clear();
+          }
         }
-        // Strict isolation: purge legacy un-scoped vault records on upgrade from v1
-        if (event.oldVersion > 0 && event.oldVersion < 2) {
-          store.clear();
-        }
-      }
-    };
+      };
 
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error('Failed to open local audio vault.'));
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || new Error('Failed to open local audio vault.'));
+    } catch (err) {
+      reject(err);
+    }
   });
 }
 
@@ -65,34 +73,54 @@ function parseFilenameMetadata(fileName: string): { title: string; artist: strin
 }
 
 function probeAudioDuration(file: Blob): Promise<number> {
+  if (
+    typeof Audio === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return Promise.resolve(0);
+  }
   return new Promise((resolve) => {
-    const tempUrl = URL.createObjectURL(file);
-    const audio = new Audio();
-    audio.preload = 'metadata';
-
+    let tempUrl = '';
     const cleanup = () => {
-      URL.revokeObjectURL(tempUrl);
+      if (tempUrl) {
+        try {
+          URL.revokeObjectURL(tempUrl);
+        } catch {
+          // Ignore revoke errors
+        }
+        tempUrl = '';
+      }
     };
 
-    const timer = window.setTimeout(() => {
+    try {
+      tempUrl = URL.createObjectURL(file);
+      const audio = new Audio();
+      audio.preload = 'metadata';
+
+      const timer = window.setTimeout(() => {
+        cleanup();
+        resolve(0);
+      }, 4000);
+
+      audio.onloadedmetadata = () => {
+        window.clearTimeout(timer);
+        const dur = Number.isFinite(audio.duration) ? Math.round(audio.duration) : 0;
+        cleanup();
+        resolve(dur);
+      };
+
+      audio.onerror = () => {
+        window.clearTimeout(timer);
+        cleanup();
+        resolve(0);
+      };
+
+      audio.src = tempUrl;
+    } catch {
       cleanup();
       resolve(0);
-    }, 4000);
-
-    audio.onloadedmetadata = () => {
-      window.clearTimeout(timer);
-      const dur = Number.isFinite(audio.duration) ? Math.round(audio.duration) : 0;
-      cleanup();
-      resolve(dur);
-    };
-
-    audio.onerror = () => {
-      window.clearTimeout(timer);
-      cleanup();
-      resolve(0);
-    };
-
-    audio.src = tempUrl;
+    }
   });
 }
 

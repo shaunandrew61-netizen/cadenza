@@ -139,6 +139,8 @@ import { ArtworkImage } from './components/ArtworkImage';
 import { ArtistsView, ArtistDetailView } from './components/ArtistsView';
 import { TasteOnboardingModal } from './components/TasteOnboardingModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { PWAUpdateBanner } from './components/PWAUpdateBanner';
+import { consumeUpgradedFromVersion, setAppUpdatePlaybackActive } from './utils/appUpdate';
 
 type ConfirmActionState =
   | { type: 'delete-playlist'; playlist: UserPlaylist }
@@ -170,6 +172,7 @@ function normalizeStoredTrack(track: UnifiedTrack): UnifiedTrack {
 function SonaraWorkspace() {
   const {
     currentTrack,
+    isPlaying,
     queueDrawerOpen,
     setQueueDrawerOpen,
     playTrack,
@@ -189,6 +192,22 @@ function SonaraWorkspace() {
     pushToast,
     dismissToast,
   } = usePlayer();
+
+  useEffect(() => {
+    setAppUpdatePlaybackActive(isPlaying);
+  }, [isPlaying]);
+
+  useEffect(() => {
+    const upgradedFrom = consumeUpgradedFromVersion();
+    if (upgradedFrom) {
+      pushToast(
+        'Updated to Cadenza v2.5.0',
+        upgradedFrom === 'legacy'
+          ? 'Legacy app caches migrated safely.'
+          : `Upgraded from v${upgradedFrom.replace(/^v/i, '')}.`
+      );
+    }
+  }, [pushToast]);
 
   const mainScrollRef = useRef<HTMLElement | null>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
@@ -592,11 +611,15 @@ function SonaraWorkspace() {
   useEffect(() => {
     let active = true;
     const initStores = async () => {
-      if (initialDeviceLogin.createdDefault) {
-        await migrateGuestLibraryToProfile(initialDeviceLogin.profile.id);
-      }
-      if (active) {
-        await refreshLocalStores(localProfileScopeId, activeAccountScopeKey);
+      try {
+        if (initialDeviceLogin.createdDefault) {
+          await migrateGuestLibraryToProfile(initialDeviceLogin.profile.id);
+        }
+        if (active) {
+          await refreshLocalStores(localProfileScopeId, activeAccountScopeKey);
+        }
+      } catch (err) {
+        console.error('Failed initializing local library stores:', err);
       }
     };
     void initStores();
@@ -1169,42 +1192,51 @@ function SonaraWorkspace() {
     }
 
     const normalized = normalizeStoredTrack(track);
-    if (accountSession.mode === 'cloud' && firebaseUser) {
-      await saveCloudLikedTrack(firebaseUser.uid, normalized);
-      pushToast('Saved to Liked Songs', `${normalized.title} · ${normalized.artist}`, 'success');
-      return;
-    }
+    try {
+      if (accountSession.mode === 'cloud' && firebaseUser) {
+        await saveCloudLikedTrack(firebaseUser.uid, normalized);
+        pushToast('Saved to Liked Songs', `${normalized.title} · ${normalized.artist}`, 'success');
+        return;
+      }
 
-    await saveLocalLikedTrack(normalized, localProfileScopeId);
-    setSavedLikedTracks((prev) => [
-      { ...normalized, categoryId: normalized.categoryId || '10' },
-      ...prev,
-    ]);
-    pushToast('Saved to Liked Songs', `${normalized.title} · ${normalized.artist}`, 'success');
+      await saveLocalLikedTrack(normalized, localProfileScopeId);
+      setSavedLikedTracks((prev) => [
+        { ...normalized, categoryId: normalized.categoryId || '10' },
+        ...prev,
+      ]);
+      pushToast('Saved to Liked Songs', `${normalized.title} · ${normalized.artist}`, 'success');
+    } catch (err) {
+      handleApiError(err, 'Could not save song to Favorites');
+    }
   };
 
   // Unified Song Download Handler (saves .MP3 to device Downloads folder + offline vault)
   const handleDownloadTrack = async (track: UnifiedTrack) => {
-    if (track.source === 'local' && track.localBlobKey) {
-      await exportLocalTrackToDisk(track.localBlobKey, activeAccountScopeKey);
-      pushToast('Saving .MP3 file', track.title, 'success');
-      return;
-    }
-
-    if (isTrackDownloaded(track)) {
-      const matchedLocal =
-        localTracks.find(
-          (item) =>
-            (track.youtubeVideoId && item.youtubeVideoId === track.youtubeVideoId) ||
-            getTrackSignature(item.title, item.artist) ===
-              getTrackSignature(track.title, track.artist)
-        ) || null;
-      if (matchedLocal?.localBlobKey) {
-        await exportLocalTrackToDisk(matchedLocal.localBlobKey, activeAccountScopeKey);
-        pushToast('Saved .MP3 to device', `${matchedLocal.title} · ${matchedLocal.artist}`, 'success');
+    try {
+      if (track.source === 'local' && track.localBlobKey) {
+        await exportLocalTrackToDisk(track.localBlobKey, activeAccountScopeKey);
+        pushToast('Saving .MP3 file', track.title, 'success');
         return;
       }
-      setConfirmAction({ type: 'remove-download', track });
+
+      if (isTrackDownloaded(track)) {
+        const matchedLocal =
+          localTracks.find(
+            (item) =>
+              (track.youtubeVideoId && item.youtubeVideoId === track.youtubeVideoId) ||
+              getTrackSignature(item.title, item.artist) ===
+                getTrackSignature(track.title, track.artist)
+          ) || null;
+        if (matchedLocal?.localBlobKey) {
+          await exportLocalTrackToDisk(matchedLocal.localBlobKey, activeAccountScopeKey);
+          pushToast('Saved .MP3 to device', `${matchedLocal.title} · ${matchedLocal.artist}`, 'success');
+          return;
+        }
+        setConfirmAction({ type: 'remove-download', track });
+        return;
+      }
+    } catch (err) {
+      handleApiError(err, 'Could not export offline MP3');
       return;
     }
 
@@ -1255,38 +1287,42 @@ function SonaraWorkspace() {
 
   // Export any track directly to device Downloads folder as .mp3
   const handleSaveMp3ToDevice = async (track: UnifiedTrack) => {
-    if (track.localBlobKey) {
-      await exportLocalTrackToDisk(track.localBlobKey, activeAccountScopeKey);
-      pushToast('Saving .MP3 file', track.title, 'success');
-      return;
-    }
+    try {
+      if (track.localBlobKey) {
+        await exportLocalTrackToDisk(track.localBlobKey, activeAccountScopeKey);
+        pushToast('Saving .MP3 file', track.title, 'success');
+        return;
+      }
 
-    const offlineMatch = await findLocalTrackByVideoIdOrSig(
-      track.youtubeVideoId,
-      track.title,
-      track.artist,
-      activeAccountScopeKey
-    ).catch(() => null);
-
-    if (offlineMatch?.localBlobKey) {
-      await exportLocalTrackToDisk(offlineMatch.localBlobKey, activeAccountScopeKey);
-      pushToast('Saving .MP3 file', track.title, 'success');
-      return;
-    }
-
-    if (track.youtubeVideoId) {
-      const normalized = normalizeStoredTrack(track);
-      const anchor = document.createElement('a');
-      anchor.href = buildMp3DownloadUrl(
+      const offlineMatch = await findLocalTrackByVideoIdOrSig(
         track.youtubeVideoId,
-        normalized.title,
-        normalized.artist
-      );
-      anchor.download = buildMp3FileName(normalized.title, normalized.artist);
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      pushToast('Downloading .MP3 file', `${normalized.title} · ${normalized.artist}`, 'success');
+        track.title,
+        track.artist,
+        activeAccountScopeKey
+      ).catch(() => null);
+
+      if (offlineMatch?.localBlobKey) {
+        await exportLocalTrackToDisk(offlineMatch.localBlobKey, activeAccountScopeKey);
+        pushToast('Saving .MP3 file', track.title, 'success');
+        return;
+      }
+
+      if (track.youtubeVideoId) {
+        const normalized = normalizeStoredTrack(track);
+        const anchor = document.createElement('a');
+        anchor.href = buildMp3DownloadUrl(
+          track.youtubeVideoId,
+          normalized.title,
+          normalized.artist
+        );
+        anchor.download = buildMp3FileName(normalized.title, normalized.artist);
+        document.body.appendChild(anchor);
+        anchor.click();
+        document.body.removeChild(anchor);
+        pushToast('Downloading .MP3 file', `${normalized.title} · ${normalized.artist}`, 'success');
+      }
+    } catch (err) {
+      handleApiError(err, 'Could not export MP3 file');
     }
   };
 
@@ -1616,14 +1652,22 @@ function SonaraWorkspace() {
   }, [localProfileScopeId, activeAccountScopeKey, playTrack, pushToast, refreshLocalStores]);
 
   const handleUpdateLocalMeta = async (key: string, title: string, artist: string) => {
-    await updateLocalTrackMetadata(key, title, artist, activeAccountScopeKey);
-    await refreshLocalStores(localProfileScopeId, activeAccountScopeKey);
-    pushToast('Song details updated');
+    try {
+      await updateLocalTrackMetadata(key, title, artist, activeAccountScopeKey);
+      await refreshLocalStores(localProfileScopeId, activeAccountScopeKey);
+      pushToast('Song details updated');
+    } catch (err) {
+      handleApiError(err, 'Could not update song details');
+    }
   };
 
   const handleExportLocal = async (track: UnifiedTrack) => {
     if (!track.localBlobKey) return;
-    await exportLocalTrackToDisk(track.localBlobKey, activeAccountScopeKey);
+    try {
+      await exportLocalTrackToDisk(track.localBlobKey, activeAccountScopeKey);
+    } catch (err) {
+      handleApiError(err, 'Could not export audio file');
+    }
   };
 
   const isCurrentTrackLiked = isTrackLiked(currentTrack);
@@ -2533,6 +2577,7 @@ function SonaraWorkspace() {
       />
 
       <OfflineIndicator hasPlayer={Boolean(currentTrack)} />
+      <PWAUpdateBanner hasPlayer={Boolean(currentTrack)} />
 
       {/* Standalone SONARA Device Account Modal */}
       <AuthModal

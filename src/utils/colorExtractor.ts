@@ -150,19 +150,28 @@ export async function extractPaletteFromArtwork(
     ? `/api/music/artwork?url=${encodeURIComponent(safeUrl)}`
     : safeUrl;
 
+  if (
+    typeof window === 'undefined' ||
+    typeof document === 'undefined' ||
+    typeof Image === 'undefined'
+  ) {
+    return fallbackPaletteFromSeed(seedId);
+  }
+
   return new Promise((resolve) => {
-    const img = new Image();
-    if (!resolvedUrl.startsWith('/')) {
-      img.crossOrigin = 'anonymous';
-    }
-    img.referrerPolicy = 'no-referrer';
+    try {
+      const img = new Image();
+      if (!resolvedUrl.startsWith('/')) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.referrerPolicy = 'no-referrer';
 
-    const timeout = window.setTimeout(() => {
-      resolve(fallbackPaletteFromSeed(seedId));
-    }, 2500);
+      const timeout = window.setTimeout(() => {
+        resolve(fallbackPaletteFromSeed(seedId));
+      }, 2500);
 
-    img.onload = () => {
-      window.clearTimeout(timeout);
+      img.onload = () => {
+        window.clearTimeout(timeout);
       try {
         const canvas = document.createElement('canvas');
         const size = 24;
@@ -223,5 +232,8 @@ export async function extractPaletteFromArtwork(
     };
 
     img.src = resolvedUrl;
+    } catch {
+      resolve(fallbackPaletteFromSeed(seedId));
+    }
   });
 }

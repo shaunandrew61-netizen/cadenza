@@ -97,7 +97,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          cacheId: 'sonara-v2',
+          cacheId: 'cadenza-v2-5',
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
