@@ -38,6 +38,8 @@ let updateSnapshot: AppUpdateSnapshot = {
 const listeners = new Set<() => void>();
 let playbackActive = false;
 let updaterInitialized = false;
+let lifecycleListenersAttached = false;
+const attachedRegistrations = new WeakSet<ServiceWorkerRegistration>();
 let updateCheckInFlight: Promise<'updating' | 'up-to-date' | 'unsupported'> | null = null;
 let lastServerVersionCheckAt = 0;
 
@@ -111,8 +113,8 @@ export async function runAppUpdateMigration(): Promise<string | null> {
   if (typeof window === 'undefined') return null;
   try {
     const currentStorageVersion = window.localStorage.getItem(VERSION_STORAGE_KEY);
-    const legacySonaraVersion = window.localStorage.getItem(LEGACY_VERSION_STORAGE_KEYS[0]);
-    const legacyVelotuneVersion = window.localStorage.getItem(LEGACY_VERSION_STORAGE_KEYS[1]);
+    const legacyCadenzaVersion = window.localStorage.getItem(LEGACY_VERSION_STORAGE_KEYS[0]);
+    const legacySonaraVersion = window.localStorage.getItem(LEGACY_VERSION_STORAGE_KEYS[1]);
 
     if (currentStorageVersion === APP_VERSION) {
       for (const legacyKey of LEGACY_VERSION_STORAGE_KEYS) {
@@ -134,8 +136,8 @@ export async function runAppUpdateMigration(): Promise<string | null> {
 
     const upgradedFrom = resolveMigrationSourceVersion({
       currentStorageVersion,
+      legacyCadenzaVersion,
       legacySonaraVersion,
-      legacyVelotuneVersion,
       hadLegacyCaches,
     });
 
@@ -265,6 +267,11 @@ function attachRegistrationLifecycle(registration: ServiceWorkerRegistration): v
       stageSafeUpdateBanner(APP_VERSION);
     }
   }
+
+  if (attachedRegistrations.has(registration)) {
+    return;
+  }
+  attachedRegistrations.add(registration);
 
   registration.addEventListener('updatefound', () => {
     const installing = registration.installing;
@@ -447,14 +454,17 @@ export function initAutoAppUpdater(): void {
       };
 
       triggerUpdateCheck();
-      window.addEventListener('online', triggerUpdateCheck);
-      window.addEventListener('focus', triggerUpdateCheck);
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-          triggerUpdateCheck();
-        }
-      });
-      window.setInterval(triggerUpdateCheck, 3 * 60 * 1000);
+      if (!lifecycleListenersAttached) {
+        lifecycleListenersAttached = true;
+        window.addEventListener('online', triggerUpdateCheck);
+        window.addEventListener('focus', triggerUpdateCheck);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            triggerUpdateCheck();
+          }
+        });
+        window.setInterval(triggerUpdateCheck, 3 * 60 * 1000);
+      }
     },
   });
 }
@@ -468,7 +478,16 @@ export async function checkForAppUpdate(): Promise<'updating' | 'up-to-date' | '
     try {
       const { mismatch, serverVersion } = await checkServerVersionMismatch(true);
       if (mismatch) {
-        await applyFullClientUpdate(true, serverVersion);
+        const canAutoUpdate = shouldAutoReloadForUpdate({
+          isPlaying: playbackActive,
+          embeddedPreview: isEmbeddedPreview(),
+          userInitiated: false,
+        });
+        if (canAutoUpdate) {
+          await applyFullClientUpdate(false, serverVersion);
+        } else {
+          stageSafeUpdateBanner(serverVersion);
+        }
         return 'updating';
       }
 
@@ -486,14 +505,26 @@ export async function checkForAppUpdate(): Promise<'updating' | 'up-to-date' | '
         return 'up-to-date';
       }
 
+      const canAutoPromote = shouldAutoReloadForUpdate({
+        isPlaying: playbackActive,
+        embeddedPreview: isEmbeddedPreview(),
+        userInitiated: false,
+      });
+
       let foundPending = false;
       for (const reg of registrations) {
-        if (promoteWaitingWorker(reg)) {
+        if (reg.waiting || reg.installing) {
           foundPending = true;
+          if (canAutoPromote) {
+            promoteWaitingWorker(reg);
+          }
         }
         await reg.update().catch(() => {});
-        if (promoteWaitingWorker(reg) || Boolean(reg.installing) || Boolean(reg.waiting)) {
+        if (reg.waiting || reg.installing) {
           foundPending = true;
+          if (canAutoPromote) {
+            promoteWaitingWorker(reg);
+          }
         }
       }
 

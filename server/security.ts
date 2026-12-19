@@ -34,6 +34,7 @@ export const SAFE_ARTWORK_MIME_TYPES = new Set([
 ]);
 
 const DEFAULT_TRUSTED_HOST_SUFFIXES = [
+  'velotune.onrender.com',
   'cadenza.onrender.com',
   '.onrender.com',
   '.run.app',
@@ -152,7 +153,7 @@ export function resolveSafePublicOrigin(options: {
 
   if (appOrigin) return appOrigin;
 
-  return 'https://cadenza.onrender.com';
+  return 'https://velotune.onrender.com';
 }
 
 export function isPrivateOrReservedIp(ipRaw: string): boolean {

@@ -24,6 +24,7 @@ import { EqualizerPanel } from './EqualizerPanel';
 import { PWAInstallButton } from './PWAInstallButton';
 import { HostingGuideModal } from './HostingGuideModal';
 import { getPublicAppUrl } from '../utils/publicUrl';
+import { BRAND_HOST_LABEL, BRAND_NAME } from '../constants/brand';
 import type { AuthModalTab } from './AuthModal';
 
 const PRESET_SWATCH_CLASSES: Record<string, string> = {
@@ -83,15 +84,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [hostingGuideOpen, setHostingGuideOpen] = useState(false);
   const [copiedPublicUrl, setCopiedPublicUrl] = useState(false);
+  const copyTimerRef = React.useRef<number | null>(null);
   const { currentVersion, availableVersion, status, checkForUpdate, applyUpdateNow } =
     useAppUpdate();
+
+  React.useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleCopyPublicUrl = async () => {
     try {
       await navigator.clipboard.writeText(getPublicAppUrl());
       setCopiedPublicUrl(true);
       pushToast('App URL copied to clipboard');
-      window.setTimeout(() => setCopiedPublicUrl(false), 2000);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedPublicUrl(false);
+        copyTimerRef.current = null;
+      }, 2000);
     } catch {
       // Ignore clipboard denials
     }
@@ -103,9 +120,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const result = await checkForUpdate();
       if (result === 'updating') {
-        pushToast('Cadenza update ready', 'Tap Reload & Update to finish applying.');
+        pushToast(`${BRAND_NAME} update ready`, 'Tap Reload & Update to finish applying.');
       } else {
-        pushToast(`Cadenza v${currentVersion} is up to date`);
+        pushToast(`${BRAND_NAME} v${currentVersion} is up to date`);
       }
     } finally {
       setCheckingUpdate(false);
@@ -137,7 +154,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </span>
           </div>
           <p className="text-xs text-[#A9A5C7] leading-relaxed max-w-xl">
-            Install Cadenza on your phone home screen or PC desktop for full-screen standalone playback, media keys, and offline MP3 listening.
+            Install {BRAND_NAME} on your phone home screen or PC desktop for full-screen standalone playback, media keys, and offline MP3 listening.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -173,8 +190,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <h2 className="text-base font-semibold text-[#F8F9FF]">Public URL &amp; Hosting</h2>
           </div>
           <p className="text-xs text-[#A9A5C7] leading-relaxed max-w-xl">
-            Want a clean <span className="text-[#F8F9FF] font-medium">cadenza</span> web address
-            instead of the preview link? Publish on a free subdomain in minutes.
+            Want a clean <span className="text-[#F8F9FF] font-medium">{BRAND_HOST_LABEL}</span> web
+            address instead of the preview link? Publish on a free subdomain in minutes.
           </p>
           <p className="text-[11px] font-mono text-[#D946EF] truncate pt-0.5">
             {getPublicAppUrl()}
@@ -204,7 +221,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             className="min-h-[40px] px-4 py-2 rounded-full bg-gradient-to-r from-[#8A2BE2] to-[#D946EF] hover:opacity-95 text-xs font-semibold text-white inline-flex items-center gap-2 transition-opacity whitespace-nowrap"
           >
             <Globe className="w-3.5 h-3.5" />
-            <span>Get cadenza URL</span>
+            <span>Get {BRAND_HOST_LABEL} URL</span>
           </button>
         </div>
       </section>
@@ -240,11 +257,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="pt-4 border-t border-white/[0.06] space-y-3">
           <div>
-            <p className="text-sm font-medium text-[#F8F9FF]">Cadenza Accent Color</p>
+            <p className="text-sm font-medium text-[#F8F9FF]">{BRAND_NAME} Accent Color</p>
             <p className="text-xs text-[#A9A5C7] mt-0.5">
               {settings.dynamicColors
                 ? 'Used as your home accent before playback begins.'
-                : 'Applied across the entire Cadenza interface.'}
+                : `Applied across the entire ${BRAND_NAME} interface.`}
             </p>
           </div>
 

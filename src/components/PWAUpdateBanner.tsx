@@ -1,6 +1,7 @@
 import React from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { useAppUpdate } from '../hooks/useAppUpdate';
+import { BRAND_NAME } from '../constants/brand';
 
 interface PWAUpdateBannerProps {
   hasPlayer?: boolean;
@@ -27,11 +28,11 @@ export const PWAUpdateBanner: React.FC<PWAUpdateBannerProps> = ({ hasPlayer = fa
     >
       <div className="min-w-0 flex-1">
         <p className="text-xs font-semibold text-[#F8F9FF] truncate">
-          {isUpdating ? 'Updating Cadenza...' : 'Update Ready'}
+          {isUpdating ? `Updating ${BRAND_NAME}...` : 'Update Ready'}
         </p>
         <p className="text-[11px] text-[#A9A5C7] truncate mt-0.5 tabular-nums">
-          Cadenza v{targetVersion} <span aria-hidden="true">·</span> Playback stays active until
-          reload
+          {BRAND_NAME} v{targetVersion} <span aria-hidden="true">·</span> Playback stays active
+          until reload
         </p>
       </div>
 

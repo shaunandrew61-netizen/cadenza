@@ -1,9 +1,12 @@
-export const APP_VERSION = '2.5.0';
-export const ACTIVE_CACHE_PREFIX = 'cadenza-v2-5';
-export const VERSION_STORAGE_KEY = 'cadenza_app_version';
-export const LEGACY_VERSION_STORAGE_KEYS = ['sonara_app_version', 'velotune_app_version'] as const;
-export const UPGRADED_FROM_KEY = 'cadenza_upgraded_from_version';
-export const RELOAD_GUARD_KEY = 'cadenza_sw_reloaded_at';
+export const APP_VERSION = '3.0.0';
+export const ACTIVE_CACHE_PREFIX = 'velotune-v3-0';
+export const VERSION_STORAGE_KEY = 'velotune_app_version';
+export const LEGACY_VERSION_STORAGE_KEYS = [
+  'cadenza_app_version',
+  'sonara_app_version',
+] as const;
+export const UPGRADED_FROM_KEY = 'velotune_upgraded_from_version';
+export const RELOAD_GUARD_KEY = 'velotune_sw_reloaded_at';
 
 const PRESERVED_FONT_CACHE_PREFIXES = ['google-fonts-cache', 'gstatic-fonts-cache'] as const;
 
@@ -78,8 +81,9 @@ export function compareSemver(a: string, b: string): number {
 
 export function resolveMigrationSourceVersion(params: {
   currentStorageVersion: string | null;
+  legacyCadenzaVersion?: string | null;
   legacySonaraVersion: string | null;
-  legacyVelotuneVersion: string | null;
+  legacyVelotuneVersion?: string | null;
   hadLegacyCaches: boolean;
 }): string | null {
   if (params.currentStorageVersion === APP_VERSION) {
@@ -87,6 +91,7 @@ export function resolveMigrationSourceVersion(params: {
   }
   const candidates = [
     params.currentStorageVersion,
+    params.legacyCadenzaVersion,
     params.legacySonaraVersion,
     params.legacyVelotuneVersion,
   ];

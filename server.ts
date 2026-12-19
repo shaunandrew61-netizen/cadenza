@@ -22,7 +22,7 @@ import {
   validateMediaStreamUrl,
 } from './server/security.ts';
 
-const SERVER_APP_VERSION = '2.5.0';
+const SERVER_APP_VERSION = '3.0.0';
 
 interface ServerTrack {
   id: string;
@@ -617,7 +617,7 @@ async function lookupOrGenerateLyrics(
   for (const qs of lrclibQueries) {
     try {
       const lrcSearchRes = await fetch(`https://lrclib.net/api/search?${qs}`, {
-        headers: { 'User-Agent': 'Cadenza/1.0' },
+        headers: { 'User-Agent': 'VeloTune/3.0' },
         signal: AbortSignal.timeout(4500),
       });
       if (lrcSearchRes.ok) {
@@ -639,7 +639,7 @@ async function lookupOrGenerateLyrics(
       const ovhRes = await fetch(
         `https://api.lyrics.ovh/v1/${encodeURIComponent(searchArtist)}/${encodeURIComponent(searchTitle)}`,
         {
-          headers: { 'User-Agent': 'Cadenza/1.0' },
+          headers: { 'User-Agent': 'VeloTune/3.0' },
           signal: AbortSignal.timeout(3500),
         }
       );
@@ -1042,7 +1042,7 @@ async function fetchVerifiedCoverTempFile(
       const buf = Buffer.from(await result.response.arrayBuffer());
       if (buf.byteLength === 0 || buf.byteLength > MAX_ARTWORK_BYTES) continue;
 
-      const tempPath = path.join(os.tmpdir(), `cadenza_cover_${crypto.randomUUID()}.img`);
+      const tempPath = path.join(os.tmpdir(), `velotune_cover_${crypto.randomUUID()}.img`);
       await fs.promises.writeFile(tempPath, buf);
       return tempPath;
     } catch {
@@ -1246,7 +1246,7 @@ async function resolveAudiusAudioStream(
     const res = await fetch(
       `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(
         `${artist} ${title}`.trim()
-      )}&app_name=Cadenza`,
+      )}&app_name=VeloTune`,
       { headers: BROWSER_HEADERS, signal: controller.signal }
     );
     clearTimeout(timer);
@@ -1264,7 +1264,7 @@ async function resolveAudiusAudioStream(
       const streamResult = await fetchSafeWithRedirects(
         `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(
           String(item.id)
-        )}/stream?app_name=Cadenza`,
+        )}/stream?app_name=VeloTune`,
         MEDIA_ALLOWED_HOSTS,
         { method: 'HEAD', headers: BROWSER_HEADERS },
         5000,
@@ -1947,8 +1947,8 @@ async function startServer() {
     let safeArtist = sanitizeHeaderText(String(req.query.artist || ''), '');
     if (!safeTitle || !safeArtist) {
       const oembed = await resolveOEmbedTitleArtist(videoId);
-      if (!safeTitle) safeTitle = sanitizeHeaderText(oembed?.title || '', 'Cadenza Track');
-      if (!safeArtist) safeArtist = sanitizeHeaderText(oembed?.artist || '', 'Cadenza');
+      if (!safeTitle) safeTitle = sanitizeHeaderText(oembed?.title || '', 'Velo Tune Track');
+      if (!safeArtist) safeArtist = sanitizeHeaderText(oembed?.artist || '', 'Velo Tune');
     }
     const downloadName = `${safeArtist} - ${safeTitle}.mp3`;
     const asciiFallback = downloadName.replace(/[^\x20-\x7E]/g, '_') || 'track.mp3';
@@ -2205,7 +2205,7 @@ async function startServer() {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.status(200).json({
       ok: true,
-      app: 'Cadenza',
+      app: 'Velo Tune',
       version: SERVER_APP_VERSION,
     });
   });
@@ -2213,11 +2213,11 @@ async function startServer() {
   app.get('/api/app/version', (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.json({
-      name: 'Cadenza',
+      name: 'Velo Tune',
       version: SERVER_APP_VERSION,
       minSupportedVersion: SERVER_APP_VERSION,
-      iconVersion: 'v2',
-      cachePrefix: 'cadenza-v2-5',
+      iconVersion: 'v3',
+      cachePrefix: 'velotune-v3-0',
     });
   });
 
@@ -2267,10 +2267,10 @@ async function startServer() {
   const applySeoHtmlTransforms = (html: string, req: express.Request): string => {
     const origin = escapeXml(resolvePublicOrigin(req));
     let output = html
-      .replace(/https:\/\/cadenza\.onrender\.com/g, origin)
+      .replace(/https:\/\/velotune\.onrender\.com/g, origin)
       .replace(
-        /(property="og:image"\s+content="|name="twitter:image"\s+content=")\/sonara-icon-512-v2\.png(")/g,
-        `$1${origin}/sonara-icon-512-v2.png$2`
+        /(property="og:image"\s+content="|name="twitter:image"\s+content=")\/pwa-512x512\.png(")/g,
+        `$1${origin}/pwa-512x512.png$2`
       );
 
     const rawVerification = (process.env.GOOGLE_SITE_VERIFICATION || '').trim();
@@ -2324,7 +2324,7 @@ async function startServer() {
       appType: 'spa',
     });
 
-    // Ensure legacy PWA /manifest.json requests resolve to the active SONARA manifest
+    // Ensure legacy PWA /manifest.json requests resolve to the active Velo Tune manifest
     app.get('/manifest.json', async (req, res, next) => {
       try {
         const upstream = await fetch(`http://127.0.0.1:${PORT}/manifest.webmanifest`);
@@ -2368,7 +2368,7 @@ async function startServer() {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
-      res.send(`${swBody}\n/* cadenza-sw-version:${SERVER_APP_VERSION} */\n`);
+      res.send(`${swBody}\n/* velotune-sw-version:${SERVER_APP_VERSION} */\n`);
     };
 
     app.get(['/sw.js', '/service-worker.js'], async (_req, res) => {
@@ -2408,7 +2408,7 @@ async function startServer() {
           );
         }
         const body = Buffer.concat(chunks).toString('utf8');
-        const stamped = `${body}\n/* cadenza-sw-version:${SERVER_APP_VERSION} */\n`;
+        const stamped = `${body}\n/* velotune-sw-version:${SERVER_APP_VERSION} */\n`;
         res.removeHeader('Content-Length');
         res.removeHeader('ETag');
         return originalEnd(stamped, 'utf8', cb);
@@ -2486,7 +2486,7 @@ async function startServer() {
       const swPath = path.join(distPath, 'sw.js');
       try {
         const rawSw = fs.readFileSync(swPath, 'utf8');
-        res.send(`${rawSw}\n/* cadenza-sw-version:${SERVER_APP_VERSION} */\n`);
+        res.send(`${rawSw}\n/* velotune-sw-version:${SERVER_APP_VERSION} */\n`);
       } catch {
         res.sendFile(swPath);
       }
@@ -2548,7 +2548,7 @@ async function startServer() {
   );
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Cadenza server running on http://0.0.0.0:${PORT}`);
+    console.log(`Velo Tune server running on http://0.0.0.0:${PORT}`);
   });
 }
 

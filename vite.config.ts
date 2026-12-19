@@ -1,8 +1,8 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
-import {VitePWA} from 'vite-plugin-pwa';
+import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
@@ -14,22 +14,21 @@ export default defineConfig(() => {
         useCredentials: true,
         includeAssets: [
           'genres/*.jpg',
-          'sonara-apple-touch-v2.png',
-          'sonara-icon-192-v2.png',
-          'sonara-icon-512-v2.png',
-          'sonara-maskable-512-v2.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
-          'assets/aistudio/S_letter_logo_with_sound_wave_flow_72c371f8.jpg',
+          'sonara-apple-touch-v2.png',
+          'sonara-icon-192-v2.png',
+          'sonara-icon-512-v2.png',
+          'sonara-maskable-512-v2.png',
         ],
         manifest: {
           id: '/',
-          name: 'Cadenza',
-          short_name: 'Cadenza',
+          name: 'Velo Tune',
+          short_name: 'Velo Tune',
           description:
-            'Cadenza — Your sound. Your world. Music streaming, artist discovery, synced lyrics, playlists, and offline MP3 downloads.',
+            'Velo Tune — Your sound. Your world. Music streaming, artist discovery, synced lyrics, playlists, and offline MP3 downloads.',
           theme_color: '#080713',
           background_color: '#080713',
           display: 'standalone',
@@ -54,42 +53,42 @@ export default defineConfig(() => {
               name: 'Search Music',
               short_name: 'Search',
               url: '/?view=search',
-              icons: [{ src: '/sonara-icon-192-v2.png', sizes: '192x192', type: 'image/png' }],
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
             {
               name: 'My Playlists',
               short_name: 'Playlists',
               url: '/?view=playlists',
-              icons: [{ src: '/sonara-icon-192-v2.png', sizes: '192x192', type: 'image/png' }],
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
             {
               name: 'Listening History',
               short_name: 'History',
               url: '/?view=history',
-              icons: [{ src: '/sonara-icon-192-v2.png', sizes: '192x192', type: 'image/png' }],
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
             {
               name: 'Offline Files',
               short_name: 'Offline',
               url: '/?view=downloads',
-              icons: [{ src: '/sonara-icon-192-v2.png', sizes: '192x192', type: 'image/png' }],
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
           ],
           icons: [
             {
-              src: '/sonara-icon-192-v2.png',
+              src: '/pwa-192x192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/sonara-icon-512-v2.png',
+              src: '/pwa-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/sonara-maskable-512-v2.png',
+              src: '/pwa-maskable-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -97,7 +96,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          cacheId: 'cadenza-v2-5',
+          cacheId: 'velotune-v3-0',
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,

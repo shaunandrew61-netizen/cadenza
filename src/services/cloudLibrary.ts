@@ -90,7 +90,7 @@ function normalizeAccountEmail(rawEmail: string | null | undefined, uid: string)
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
     return trimmed;
   }
-  return `listener-${uid.slice(0, 8)}@users.cadenza.invalid`;
+  return `listener-${uid.slice(0, 8)}@users.velotune.invalid`;
 }
 
 export function sanitizeLikedTrackDocId(track: UnifiedTrack): string {

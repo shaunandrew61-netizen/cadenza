@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://cadenza.onrender.com/sitemap.xml
+Sitemap: https://velotune.onrender.com/sitemap.xml

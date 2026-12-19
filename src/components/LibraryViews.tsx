@@ -363,7 +363,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           <Clock className="w-9 h-9 text-[#D946EF] mx-auto" />
           <p className="text-base font-semibold text-[#F8F9FF]">No listening history yet</p>
           <p className="text-xs sm:text-sm text-[#A9A5C7] max-w-md mx-auto">
-            Tracks and artists you stream on Cadenza appear here automatically so you can jump back in anytime.
+            Tracks and artists you stream on Velo Tune appear here automatically so you can jump back in anytime.
           </p>
           <button
             type="button"

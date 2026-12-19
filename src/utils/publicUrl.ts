@@ -1,3 +1,5 @@
+import { BRAND_FALLBACK_ORIGIN } from '../constants/brand';
+
 export function getPublicAppUrl(): string {
   const configured =
     typeof import.meta !== 'undefined' &&
@@ -20,5 +22,5 @@ export function getPublicAppUrl(): string {
     return window.location.origin;
   }
 
-  return 'https://cadenza.onrender.com';
+  return BRAND_FALLBACK_ORIGIN;
 }

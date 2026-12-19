@@ -13,7 +13,7 @@ export interface AccentPresetOption {
 }
 
 export const ACCENT_PRESETS: AccentPresetOption[] = [
-  { id: 'sonara-purple', label: 'Cadenza Purple', hex: '#8a2be2' },
+  { id: 'sonara-purple', label: 'Velo Tune Purple', hex: '#8a2be2' },
   { id: 'neon-magenta', label: 'Neon Magenta', hex: '#d946ef' },
   { id: 'violet', label: 'Astral Violet', hex: '#7c3aed' },
   { id: 'cyan', label: 'Cyber Cyan', hex: '#06b6d4' },

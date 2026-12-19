@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { redactPiiText } from '../utils/security';
+import { BRAND_NAME } from '../constants/brand';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -31,7 +32,7 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error) {
-    console.error('Cadenza UI boundary caught error:', redactPiiText(error?.message || 'Unknown UI error'));
+    console.error(`${BRAND_NAME} UI boundary caught error:`, redactPiiText(error?.message || 'Unknown UI error'));
   }
 
   render() {
@@ -62,7 +63,7 @@ export class ErrorBoundary extends React.Component<
                 className="min-h-[42px] px-5 py-2 rounded-xl bg-gradient-to-r from-[#8A2BE2] to-[#D946EF] text-white text-xs font-bold inline-flex items-center gap-2 hover:opacity-95 transition-opacity"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>Reload Cadenza</span>
+                <span>Reload {BRAND_NAME}</span>
               </button>
             </div>
           </div>

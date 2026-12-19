@@ -72,10 +72,11 @@ test('PII masking, redaction, hex sanitization, and scope normalization', () => 
 });
 
 test('Host header and public origin resolver block arbitrary Host/X-Forwarded-Host spoofing', () => {
-  assert.equal(isValidHostHeader('cadenza.onrender.com'), true);
+  assert.equal(isValidHostHeader('velotune.onrender.com'), true);
   assert.equal(isValidHostHeader('evil.com\r\nX-Inject: 1'), false);
   assert.equal(isTrustedPublicHost('evil.attacker.com'), false);
   assert.equal(isTrustedPublicHost('localhost:3000'), false);
+  assert.equal(isTrustedPublicHost('velotune.onrender.com'), true);
   assert.equal(isTrustedPublicHost('cadenza.onrender.com'), true);
   assert.equal(
     isTrustedPublicHost('ais-dev-demo-123.europe-west2.run.app'),
@@ -86,7 +87,7 @@ test('Host header and public origin resolver block arbitrary Host/X-Forwarded-Ho
     headerHost: 'evil.attacker.com',
     headerProto: 'https',
   });
-  assert.equal(spoofedOrigin, 'https://cadenza.onrender.com');
+  assert.equal(spoofedOrigin, 'https://velotune.onrender.com');
 
   const validRunAppOrigin = resolveSafePublicOrigin({
     headerHost: 'ais-pre-demo-123.europe-west2.run.app',

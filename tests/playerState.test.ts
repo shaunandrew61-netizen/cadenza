@@ -20,7 +20,7 @@ function makeTrack(id: string, videoId = `vid_${id}`): UnifiedTrack {
     artist: `Artist ${id}`,
     albumOrChannel: 'Studio',
     durationSeconds: 185,
-    thumbnailUrl: '/sonara-icon-192-v2.png',
+    thumbnailUrl: '/pwa-192x192.png',
   };
 }
 
@@ -269,12 +269,12 @@ test('PlayerProvider, controls, and App root render cleanly via Vite SSR without
       )
     );
     assert.ok(playerHtml.length > 200);
-    // YouTube host must render an empty wrapper without a React-owned id="cadenza-yt-iframe-target" child
-    assert.doesNotMatch(playerHtml, /id="cadenza-yt-iframe-target"/);
+    // YouTube host must render an empty wrapper without a React-owned id="velotune-yt-iframe-target" child
+    assert.doesNotMatch(playerHtml, /id="velotune-yt-iframe-target"/);
 
     const appHtml = renderToString(React.createElement(App));
     assert.ok(appHtml.length > 500);
-    assert.match(appHtml, /Quick Picks|Play Featured|Personal audio studio|Cadenza/i);
+    assert.match(appHtml, /Quick Picks|Play Featured|Personal audio studio|Velo Tune/i);
   } finally {
     await vite.close();
   }

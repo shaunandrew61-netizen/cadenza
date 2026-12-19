@@ -27,11 +27,11 @@ export const PlaylistFormModal: React.FC<PlaylistFormModalProps> = ({
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (open) {
-      setTitle(initialTitle);
-      setDescription(initialDescription);
-      window.setTimeout(() => nameInputRef.current?.focus(), 30);
-    }
+    if (!open) return;
+    setTitle(initialTitle);
+    setDescription(initialDescription);
+    const focusTimer = window.setTimeout(() => nameInputRef.current?.focus(), 30);
+    return () => window.clearTimeout(focusTimer);
   }, [open, initialTitle, initialDescription]);
 
   if (!open) return null;

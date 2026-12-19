@@ -257,7 +257,7 @@ export const GenresHeroBanner: React.FC<GenresHeroBannerProps> = ({
       <div className="absolute inset-0 pointer-events-none">
         <img
           src={VISUAL_ASSETS.genresHeroBanner}
-          alt="Cadenza neon soundwaves and headphones"
+          alt="Velo Tune soundwaves and headphones"
           className="w-full h-full object-cover object-right opacity-95"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-[#080713] via-[#080713]/82 via-40% to-transparent" />

@@ -12,11 +12,18 @@ type HostingProviderTab = 'render' | 'fly' | 'firebase' | 'seo';
 export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onClose }) => {
   const [providerTab, setProviderTab] = useState<HostingProviderTab>('render');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimerRef = React.useRef<number | null>(null);
 
   useEffect(() => {
     if (!open) {
       setCopiedKey(null);
     }
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
   }, [open]);
 
   if (!open) return null;
@@ -25,8 +32,12 @@ export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onCl
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      window.setTimeout(() => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
         setCopiedKey((prev) => (prev === key ? null : prev));
+        copyTimerRef.current = null;
       }, 2000);
     } catch {
       // Ignore clipboard errors
@@ -35,15 +46,15 @@ export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onCl
 
   const currentPublicUrl = getPublicAppUrl();
   const seoOrigin = currentPublicUrl.includes('run.app')
-    ? 'https://cadenza.onrender.com'
+    ? 'https://velotune.onrender.com'
     : currentPublicUrl.replace(/\/+$/, '');
   const targetSubdomain =
     providerTab === 'render'
-      ? 'https://cadenza.onrender.com'
+      ? 'https://velotune.onrender.com'
       : providerTab === 'fly'
-      ? 'https://cadenza.fly.dev'
+      ? 'https://velotune.fly.dev'
       : providerTab === 'firebase'
-      ? 'https://cadenza-app.web.app'
+      ? 'https://velotune-app.web.app'
       : `${seoOrigin}/sitemap.xml`;
   const targetHostOnly = (
     providerTab === 'seo' ? seoOrigin : targetSubdomain
@@ -54,7 +65,7 @@ export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onCl
       className="fixed inset-0 z-[115] flex items-end sm:items-center justify-center bg-[#080713]/80 backdrop-blur-md p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="cadenza-hosting-title"
+      aria-labelledby="velotune-hosting-title"
       onClick={onClose}
     >
       <div
@@ -68,13 +79,13 @@ export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onCl
             </span>
             <div>
               <h2
-                id="cadenza-hosting-title"
+                id="velotune-hosting-title"
                 className="font-display text-lg font-bold text-[#F8F9FF]"
               >
-                Free Cadenza Subdomain Setup
+                Free Velo Tune Subdomain Setup
               </h2>
               <p className="text-xs text-[#A9A5C7] mt-0.5">
-                Deploy the full app + audio API to a clean cadenza URL
+                Deploy the full app + audio API to a clean velotune URL
               </p>
             </div>
           </div>
@@ -194,13 +205,13 @@ export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onCl
             <p>
               2. Choose <strong className="text-[#F8F9FF]">New + → Blueprint</strong> and select
               your repository—the included configuration automatically sets the service name to{' '}
-              <strong className="text-[#F8F9FF]">cadenza</strong>, Node + audio tools, and the free
+              <strong className="text-[#F8F9FF]">velotune</strong>, Node + audio tools, and the free
               plan.
             </p>
             <p>
               3. When prompted, paste your <strong className="text-[#F8F9FF]">GEMINI_API_KEY</strong>{' '}
-              and deploy to launch at <strong className="text-[#F8F9FF]">cadenza.onrender.com</strong>{' '}
-              (or a unique cadenza prefix if already taken).
+              and deploy to launch at <strong className="text-[#F8F9FF]">velotune.onrender.com</strong>{' '}
+              (or a unique velotune prefix if already taken).
             </p>
           </div>
         ) : providerTab === 'fly' ? (
@@ -271,14 +282,14 @@ export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onCl
             </p>
             <div className="rounded-xl bg-[#080713] border border-white/[0.07] p-2.5 flex items-center justify-between gap-2">
               <code className="font-mono text-[11px] text-[#F8F9FF] truncate">
-                gcloud run deploy cadenza --source . --region europe-west2 --allow-unauthenticated
+                gcloud run deploy velotune --source . --region europe-west2 --allow-unauthenticated
               </code>
               <button
                 type="button"
                 onClick={() =>
                   copySnippet(
                     'cloudrun-cmd',
-                    'gcloud run deploy cadenza --source . --region europe-west2 --allow-unauthenticated --set-env-vars NODE_ENV=production,GEMINI_API_KEY=YOUR_KEY'
+                    'gcloud run deploy velotune --source . --region europe-west2 --allow-unauthenticated --set-env-vars NODE_ENV=production,GEMINI_API_KEY=YOUR_KEY'
                   )
                 }
                 aria-label="Copy Cloud Run deploy command"
@@ -292,21 +303,21 @@ export const HostingGuideModal: React.FC<HostingGuideModalProps> = ({ open, onCl
               </button>
             </div>
             <p>
-              2. Reserve the site ID <code className="font-mono text-[#F8F9FF]">cadenza-app</code> (or
+              2. Reserve the site ID <code className="font-mono text-[#F8F9FF]">velotune-app</code> (or
               update <code className="font-mono text-[#F8F9FF]">site</code> in{' '}
-              <code className="font-mono text-[#F8F9FF]">firebase.json</code> if taken), then build
-              and deploy Hosting:
+              <code className="font-mono text-[#F8F9FF]">firebase.json</code> to match your live
+              target), then build and deploy Hosting:
             </p>
             <div className="rounded-xl bg-[#080713] border border-white/[0.07] p-2.5 flex items-center justify-between gap-2">
               <code className="font-mono text-[11px] text-[#F8F9FF] truncate">
-                firebase hosting:sites:create cadenza-app &amp;&amp; npm run build &amp;&amp; firebase deploy --only hosting
+                firebase hosting:sites:create velotune-app &amp;&amp; npm run build &amp;&amp; firebase deploy --only hosting
               </code>
               <button
                 type="button"
                 onClick={() =>
                   copySnippet(
                     'fb-cmd',
-                    'firebase hosting:sites:create cadenza-app && npm run build && firebase deploy --only hosting'
+                    'firebase hosting:sites:create velotune-app && npm run build && firebase deploy --only hosting'
                   )
                 }
                 aria-label="Copy Firebase Hosting deploy command"

@@ -24,7 +24,8 @@ import {
   searchCatalogArtists,
 } from '../services/youtubeApi';
 import { ArtistAvatar } from './ArtistAvatar';
-import { SonaraMark } from './BrandLogo';
+import { VeloTuneMark } from './BrandLogo';
+import { BRAND_NAME, BRAND_TAGLINE } from '../constants/brand';
 import { NeonGenreCard } from './NeonGenreCard';
 
 interface TasteOnboardingModalProps {
@@ -184,7 +185,7 @@ export const TasteOnboardingModal: React.FC<TasteOnboardingModalProps> = ({
     updateSettings({ autoplayEndlessQueue: autoplayChoice });
 
     pushToast(
-      'Cadenza personalized',
+      `${BRAND_NAME} personalized`,
       enrichedArtists.length > 0 || selectedGenres.length > 0
         ? 'Your dashboard, Browse mixes, and Autoplay are tuned to your sound.'
         : 'Sound preferences saved.',
@@ -214,14 +215,14 @@ export const TasteOnboardingModal: React.FC<TasteOnboardingModalProps> = ({
       className="fixed inset-0 z-[110] bg-[#080713]/85 backdrop-blur-lg flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div className="w-full sm:max-w-3xl max-h-[92vh] sm:max-h-[90vh] rounded-t-3xl sm:rounded-3xl bg-[#100D20] border border-[#8A2BE2]/25 shadow-[0_24px_80px_rgba(8,7,19,0.85)] flex flex-col overflow-hidden">
-        {/* Top SONARA Progress Header */}
+        {/* Top Velo Tune Progress Header */}
         <div className="px-5 sm:px-7 pt-5 pb-4 bg-gradient-to-r from-[#1A0B2E] via-[#100D20] to-[#100D20] border-b border-white/[0.08] space-y-3.5 shrink-0">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <SonaraMark size={34} />
+              <VeloTuneMark size={34} />
               <div>
                 <p className="font-display text-xs font-bold tracking-[0.14em] uppercase text-[#F8F9FF] leading-none">
-                  Cadenza Studio Setup
+                  {BRAND_NAME} Studio Setup
                 </p>
                 <p className="text-[11px] text-[#A9A5C7] font-mono tabular-nums mt-1.5 leading-none">
                   Stage {step} of 3 ·{' '}
@@ -266,7 +267,7 @@ export const TasteOnboardingModal: React.FC<TasteOnboardingModalProps> = ({
                 <div className="absolute inset-0 pointer-events-none">
                   <img
                     src="/genres/hero-banner.jpg"
-                    alt="Cadenza neon soundwaves and headphones"
+                    alt="Velo Tune soundwaves and headphones"
                     className="w-full h-full object-cover object-right opacity-85"
                   />
                   <div className="absolute inset-0 bg-gradient-to-r from-[#080713] via-[#080713]/82 via-50% to-transparent" />
@@ -285,7 +286,7 @@ export const TasteOnboardingModal: React.FC<TasteOnboardingModalProps> = ({
                     Choose your Genres
                   </h2>
                   <p className="text-xs sm:text-sm text-[#A9A5C7]">
-                    Pick the genres you love so Cadenza tunes your dashboard, mixes, and autoplay.
+                    Pick the genres you love so {BRAND_NAME} tunes your dashboard, mixes, and autoplay.
                   </p>
                 </div>
               </div>
@@ -415,16 +416,16 @@ export const TasteOnboardingModal: React.FC<TasteOnboardingModalProps> = ({
             <>
               <div className="rounded-2xl bg-gradient-to-br from-[#1A0B2E] via-[#17132B] to-[#100D20] border border-[#8A2BE2]/30 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5">
-                  <SonaraMark size={44} className="shrink-0" />
+                  <VeloTuneMark size={44} className="shrink-0" />
                   <div>
                     <h2
                       id="taste-onboarding-title"
                       className="font-display text-lg sm:text-xl font-bold text-[#F8F9FF] tracking-tight"
                     >
-                      Welcome to Cadenza
+                      Welcome to {BRAND_NAME}
                     </h2>
                     <p className="text-xs text-[#A9A5C7] mt-0.5">
-                      Your sound. Your world.{' '}
+                      {BRAND_TAGLINE}{' '}
                       {selectedGenres.length > 0 || selectedArtists.length > 0
                         ? `· ${selectedGenres.length} genres · ${selectedArtists.length} artists calibrated`
                         : '· Choose how your sessions flow'}
@@ -537,7 +538,7 @@ export const TasteOnboardingModal: React.FC<TasteOnboardingModalProps> = ({
               className="min-h-[44px] px-6 py-2 rounded-full bg-gradient-to-r from-[#8A2BE2] to-[#D946EF] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:opacity-95 transition-opacity whitespace-nowrap shadow-[0_8px_24px_rgba(217,70,239,0.35)]"
             >
               <Check className="w-4 h-4" />
-              <span>Enter Cadenza</span>
+              <span>Enter {BRAND_NAME}</span>
             </button>
           )}
         </div>

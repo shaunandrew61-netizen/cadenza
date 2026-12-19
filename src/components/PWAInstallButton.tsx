@@ -13,6 +13,7 @@ import {
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { getPublicAppUrl } from '../utils/publicUrl';
+import { BRAND_NAME } from '../constants/brand';
 
 interface PWAInstallButtonProps {
   variant?: 'sidebar' | 'compact' | 'settings';
@@ -23,11 +24,18 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
   const [showGuide, setShowGuide] = useState(false);
   const [guideTab, setGuideTab] = useState<'phone' | 'pc'>(() => (isDesktop ? 'pc' : 'phone'));
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const copyTimerRef = React.useRef<number | null>(null);
 
   useEffect(() => {
     if (!showGuide) {
       setCopiedUrl(false);
     }
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
   }, [showGuide]);
 
   // Never show install prompt when already running as an installed standalone app
@@ -48,7 +56,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
     try {
       await navigator.clipboard.writeText(getPublicAppUrl());
       setCopiedUrl(true);
-      window.setTimeout(() => setCopiedUrl(false), 2000);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedUrl(false);
+        copyTimerRef.current = null;
+      }, 2000);
     } catch {
       // Ignore clipboard permission denials
     }
@@ -129,7 +143,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
                   )}
                 </span>
                 <div>
-                  <h3 className="font-display text-base font-bold text-[#F8F9FF]">Install Cadenza</h3>
+                  <h3 className="font-display text-base font-bold text-[#F8F9FF]">
+                    Install {BRAND_NAME}
+                  </h3>
                   <p className="text-xs text-[#A9A5C7]">Run offline as a standalone app</p>
                 </div>
               </div>
@@ -180,12 +196,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
                   </span>
                 </p>
                 <p>
-                  2. Click the <strong className="text-[#F8F9FF]">Install Cadenza</strong> icon in the
+                  2. Click the <strong className="text-[#F8F9FF]">Install {BRAND_NAME}</strong> icon in the
                   right side of the address bar (or open{' '}
                   <strong className="text-[#F8F9FF]">⋮ Menu → Cast, save, and share → Install</strong>).
                 </p>
                 <p>
-                  3. Click <strong className="text-[#F8F9FF]">Install</strong> to pin Cadenza to your
+                  3. Click <strong className="text-[#F8F9FF]">Install</strong> to pin {BRAND_NAME} to your
                   Desktop, Start Menu, or Dock.
                 </p>
                 <button
@@ -218,7 +234,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
                   2. Scroll down and select <strong className="text-[#F8F9FF]">Add to Home Screen</strong>.
                 </p>
                 <p>
-                  3. Tap <strong className="text-[#F8F9FF]">Add</strong> to launch Cadenza full-screen.
+                  3. Tap <strong className="text-[#F8F9FF]">Add</strong> to launch {BRAND_NAME} full-screen.
                 </p>
               </div>
             ) : (
@@ -226,7 +242,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
                 <p className="flex items-center gap-2">
                   <MoreVertical className="w-4 h-4 text-[#D946EF] shrink-0" />
                   <span>
-                    1. Open Cadenza directly in <strong className="text-[#F8F9FF]">Chrome</strong> on your phone.
+                    1. Open {BRAND_NAME} directly in <strong className="text-[#F8F9FF]">Chrome</strong> on your phone.
                   </span>
                 </p>
                 <p>

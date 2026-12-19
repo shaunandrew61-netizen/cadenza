@@ -304,7 +304,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
           {isSearchingDirectory ? (
             <div className="py-6 flex items-center gap-2 text-xs text-[#A9A5C7]">
               <Loader2 className="w-4 h-4 animate-spin text-[#D946EF]" />
-              <span>Searching Cadenza artist catalog...</span>
+              <span>Searching Velo Tune artist catalog...</span>
             </div>
           ) : directoryCatalogResults.length > 0 ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
@@ -385,7 +385,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({
               : 'Pick your preferred artists'}
           </p>
           <p className="text-xs sm:text-sm text-[#A9A5C7] max-w-md mx-auto leading-relaxed">
-            Personalize your sonic taste or follow artists below so Cadenza builds mixes and Autoplay around what you love.
+            Personalize your sonic taste or follow artists below so Velo Tune builds mixes and Autoplay around what you love.
           </p>
           <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
             <button

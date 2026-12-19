@@ -1129,7 +1129,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const target = document.createElement('div');
-        target.id = 'cadenza-yt-iframe-target';
+        target.id = 'velotune-yt-iframe-target';
         target.className = 'w-full h-full';
         ytHostRef.current.replaceChildren(target);
 
@@ -2030,10 +2030,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentTrack.title,
         artist: currentTrack.artist,
-        album: currentTrack.albumOrChannel || 'Cadenza',
+        album: currentTrack.albumOrChannel || 'Velo Tune',
         artwork: currentTrack.thumbnailUrl
           ? [{ src: currentTrack.thumbnailUrl, sizes: '512x512', type: 'image/jpeg' }]
-          : [{ src: '/sonara-icon-512-v2.png', sizes: '512x512', type: 'image/png' }],
+          : [{ src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' }],
       });
       navigator.mediaSession.setActionHandler('play', togglePlayPause);
       navigator.mediaSession.setActionHandler('pause', togglePlayPause);

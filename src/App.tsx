@@ -141,6 +141,8 @@ import { TasteOnboardingModal } from './components/TasteOnboardingModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
 import { consumeUpgradedFromVersion, setAppUpdatePlaybackActive } from './utils/appUpdate';
+import { APP_VERSION } from './utils/appUpdatePolicy';
+import { BRAND_NAME } from './constants/brand';
 
 type ConfirmActionState =
   | { type: 'delete-playlist'; playlist: UserPlaylist }
@@ -169,7 +171,7 @@ function normalizeStoredTrack(track: UnifiedTrack): UnifiedTrack {
   };
 }
 
-function SonaraWorkspace() {
+function VeloTuneWorkspace() {
   const {
     currentTrack,
     isPlaying,
@@ -201,7 +203,7 @@ function SonaraWorkspace() {
     const upgradedFrom = consumeUpgradedFromVersion();
     if (upgradedFrom) {
       pushToast(
-        'Updated to Cadenza v2.5.0',
+        `Updated to ${BRAND_NAME} v${APP_VERSION}`,
         upgradedFrom === 'legacy'
           ? 'Legacy app caches migrated safely.'
           : `Upgraded from v${upgradedFrom.replace(/^v/i, '')}.`
@@ -407,9 +409,9 @@ function SonaraWorkspace() {
 
   // Auto-focus mobile search bar when opened
   useEffect(() => {
-    if (mobileSearchOpen) {
-      window.setTimeout(() => mobileSearchInputRef.current?.focus(), 20);
-    }
+    if (!mobileSearchOpen) return;
+    const focusTimer = window.setTimeout(() => mobileSearchInputRef.current?.focus(), 20);
+    return () => window.clearTimeout(focusTimer);
   }, [mobileSearchOpen]);
 
   // Close account & notifications dropdowns when clicking outside
@@ -1643,7 +1645,7 @@ function SonaraWorkspace() {
           await refreshLocalStores(localProfileScopeId, activeAccountScopeKey);
           setActiveView('downloads');
           playTrack(imported[0], imported);
-          pushToast('Opened in Cadenza', `${imported[0].title} ready for playback.`, 'success');
+          pushToast(`Opened in ${BRAND_NAME}`, `${imported[0].title} ready for playback.`, 'success');
         }
       } catch {
         // Ignore unsupported file launch payloads
@@ -2579,7 +2581,7 @@ function SonaraWorkspace() {
       <OfflineIndicator hasPlayer={Boolean(currentTrack)} />
       <PWAUpdateBanner hasPlayer={Boolean(currentTrack)} />
 
-      {/* Standalone SONARA Device Account Modal */}
+      {/* Standalone Velo Tune Device Account Modal */}
       <AuthModal
         open={authModalState.open}
         initialTab={authModalState.tab}
@@ -2669,7 +2671,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <PlayerProvider>
-        <SonaraWorkspace />
+        <VeloTuneWorkspace />
       </PlayerProvider>
     </ErrorBoundary>
   );

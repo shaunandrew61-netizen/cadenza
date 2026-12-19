@@ -25,6 +25,7 @@ export const LyricDisplay: React.FC<LyricDisplayProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const isProgrammaticScrollRef = useRef(false);
+  const resumeScrollTimerRef = useRef<number | null>(null);
   const [autoScrollPaused, setAutoScrollPaused] = useState(false);
 
   const lyricLines = lyrics?.lines || [];
@@ -46,9 +47,19 @@ export const LyricDisplay: React.FC<LyricDisplayProps> = ({
   useEffect(() => {
     setAutoScrollPaused(false);
     lineRefs.current = [];
+    if (resumeScrollTimerRef.current !== null) {
+      window.clearTimeout(resumeScrollTimerRef.current);
+      resumeScrollTimerRef.current = null;
+    }
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTo({ top: 0 });
     }
+    return () => {
+      if (resumeScrollTimerRef.current !== null) {
+        window.clearTimeout(resumeScrollTimerRef.current);
+        resumeScrollTimerRef.current = null;
+      }
+    };
   }, [currentTrack?.id]);
 
   // Smoothly auto-center the active lyric line while playing
@@ -94,8 +105,12 @@ export const LyricDisplay: React.FC<LyricDisplayProps> = ({
         top: Math.max(0, targetTop),
         behavior: 'smooth',
       });
-      window.setTimeout(() => {
+      if (resumeScrollTimerRef.current !== null) {
+        window.clearTimeout(resumeScrollTimerRef.current);
+      }
+      resumeScrollTimerRef.current = window.setTimeout(() => {
         isProgrammaticScrollRef.current = false;
+        resumeScrollTimerRef.current = null;
       }, 450);
     }
   };

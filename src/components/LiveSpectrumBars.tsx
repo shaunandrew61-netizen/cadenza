@@ -33,8 +33,8 @@ export const LiveEqualizerBars: React.FC<LiveEqualizerBarsProps> = ({
       {COMPACT_BAR_CONFIG.map((cfg, idx) => (
         <span
           key={idx}
-          className={`${barWidth} h-full rounded-full bg-gradient-to-t from-[#38BDF8] via-[rgb(var(--primary-rgb,138,43,226))] to-[#D946EF] cadenza-eq-bar ${
-            animate ? `cadenza-eq-bar--playing ${cfg.animClass}` : cfg.restScale
+          className={`${barWidth} h-full rounded-full bg-gradient-to-t from-[#38BDF8] via-[rgb(var(--primary-rgb,138,43,226))] to-[#D946EF] velotune-eq-bar ${
+            animate ? `velotune-eq-bar--playing ${cfg.animClass}` : cfg.restScale
           }`}
         />
       ))}
@@ -136,8 +136,8 @@ export const LiveStageSpectrum: React.FC<LiveStageSpectrumProps> = ({
           ref={(el) => {
             barRefs.current[idx] = el;
           }}
-          className={`w-[3px] h-full rounded-full bg-gradient-to-t from-[#38BDF8]/80 via-[rgb(var(--primary-rgb,138,43,226))] to-[#D946EF] cadenza-eq-bar ${
-            useCssAnimation ? `cadenza-eq-bar--playing ${cfg.animClass}` : cfg.restClass
+          className={`w-[3px] h-full rounded-full bg-gradient-to-t from-[#38BDF8]/80 via-[rgb(var(--primary-rgb,138,43,226))] to-[#D946EF] velotune-eq-bar ${
+            useCssAnimation ? `velotune-eq-bar--playing ${cfg.animClass}` : cfg.restClass
           }`}
         />
       ))}

@@ -1,7 +1,7 @@
 {
   "name": "velotune",
   "private": true,
-  "version": "2.5.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/security.test.ts firestore.rules.test.ts tests/playerState.test.ts tests/appUpdate.test.ts"
+    "doctor": "node scripts/antigravity-doctor.mjs",
+    "test": "tsx --test tests/security.test.ts firestore.rules.test.ts tests/playerState.test.ts tests/appUpdate.test.ts tests/doctor.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",

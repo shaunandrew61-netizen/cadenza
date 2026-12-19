@@ -857,7 +857,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           )}
         </section>
       ) : (
-        /* Lively Adaptive Cadenza Home Dashboard */
+        /* Lively Adaptive Velo Tune Home Dashboard */
         <>
           {/* 1. Split Hero Stage: Featured / Active Track + Quick Resume & Session Deck */}
           <section aria-label="Featured stage and quick resume" className="w-full min-w-0">
@@ -880,7 +880,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       alt=""
                       className="w-full h-full object-cover opacity-20 scale-105 blur-md transition-opacity duration-500"
                     />
-                    <div className="absolute inset-0 cadenza-stage-glow" />
+                    <div className="absolute inset-0 velotune-stage-glow" />
                     <div className="absolute inset-0 bg-gradient-to-r from-[#080713]/95 via-[#0E0B1D]/85 to-[#0E0B1D]/65" />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#080713]/90 via-transparent to-transparent" />
                   </div>
@@ -1670,7 +1670,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   Browse by Genre
                 </h2>
                 <p className="text-xs text-[#A9A5C7] mt-0.5">
-                  Find your vibe across 15 signature Cadenza genres
+                  Find your vibe across 15 signature Velo Tune genres
                 </p>
               </div>
               <button
@@ -2092,7 +2092,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       {/* Trending Tracks Shelf */}
       <CarouselShelf
         title="Trending Tracks"
-        subtitle="Global hits gaining momentum across Cadenza"
+        subtitle="Global hits gaining momentum across Velo Tune"
         tracks={homeFeeds.trending}
         actionLabel="Play all"
         onAction={() =>

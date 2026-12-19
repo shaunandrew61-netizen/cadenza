@@ -45,14 +45,14 @@ h4 {
   letter-spacing: -0.02em;
 }
 
-.sonara-gradient-text {
+.velotune-gradient-text {
   background: linear-gradient(135deg, #f8f9ff 0%, #d946ef 55%, #8a2be2 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-.sonara-gradient-bg {
+.velotune-gradient-bg {
   background: linear-gradient(135deg, #8a2be2 0%, #d946ef 100%);
 }
 
@@ -69,7 +69,13 @@ h4 {
   scrollbar-width: none;
 }
 
-/* Custom sleek dark SONARA scrollbar */
+/* Accessible keyboard focus indicator */
+:is(a, button, input, select, textarea, [role="button"]):focus-visible {
+  outline: 2px solid rgba(217, 70, 239, 0.72);
+  outline-offset: 2px;
+}
+
+/* Custom sleek dark VELO TUNE scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -88,7 +94,7 @@ h4 {
   background: rgba(217, 70, 239, 0.42);
 }
 
-/* Tactile SONARA range slider */
+/* Tactile VELO TUNE range slider */
 input[type="range"].m3-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -118,7 +124,7 @@ input[type="range"].m3-slider:hover::-webkit-slider-thumb {
 }
 
 /* Live equalizer bars (GPU-composited transform only) */
-@keyframes cadenzaEqBounce {
+@keyframes velotuneEqBounce {
   0%,
   100% {
     transform: scaleY(0.24);
@@ -134,30 +140,30 @@ input[type="range"].m3-slider:hover::-webkit-slider-thumb {
   }
 }
 
-.cadenza-eq-bar {
+.velotune-eq-bar {
   transform-origin: bottom;
   will-change: transform;
   transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease;
 }
 
-.cadenza-eq-bar--playing {
-  animation-name: cadenzaEqBounce;
+.velotune-eq-bar--playing {
+  animation-name: velotuneEqBounce;
   animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95);
   animation-iteration-count: infinite;
 }
 
-.cadenza-stage-glow {
+.velotune-stage-glow {
   background: radial-gradient(
     ellipse 70% 70% at 24% 48%,
-    rgba(var(--primary-rgb, 138, 43, 226), 0.28) 0%,
-    rgba(217, 70, 239, 0.12) 42%,
+    rgba(var(--primary-rgb, 138, 43, 226), 0.24) 0%,
+    rgba(217, 70, 239, 0.1) 42%,
     transparent 74%
   );
   transition: background 350ms ease, opacity 350ms ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cadenza-eq-bar--playing {
+  .velotune-eq-bar--playing {
     animation: none !important;
   }
 }

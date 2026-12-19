@@ -14,35 +14,36 @@ import {
   shouldAutoReloadForUpdate,
 } from '../src/utils/appUpdatePolicy.ts';
 
-test('APP_VERSION and active cache prefix target v2.5.0', () => {
-  assert.equal(APP_VERSION, '2.5.0');
-  assert.equal(ACTIVE_CACHE_PREFIX, 'cadenza-v2-5');
+test('APP_VERSION and active cache prefix target v3.0.0', () => {
+  assert.equal(APP_VERSION, '3.0.0');
+  assert.equal(ACTIVE_CACHE_PREFIX, 'velotune-v3-0');
 });
 
-test('isLegacyOrStaleCacheName purges legacy Sonara/VeloTune/old Cadenza caches while keeping fonts and active v2.5 caches', () => {
-  assert.equal(isLegacyOrStaleCacheName('sonara-v2-precache-https://cadenza.onrender.com/'), true);
+test('isLegacyOrStaleCacheName purges legacy Sonara/Cadenza/old VeloTune caches while keeping fonts and active v3.0 caches', () => {
+  assert.equal(isLegacyOrStaleCacheName('sonara-v2-precache-https://velotune.onrender.com/'), true);
   assert.equal(isLegacyOrStaleCacheName('velotune-precache-v1'), true);
   assert.equal(isLegacyOrStaleCacheName('workbox-precache-v2-https://example.com/'), true);
+  assert.equal(isLegacyOrStaleCacheName('cadenza-v2-5-precache'), true);
   assert.equal(isLegacyOrStaleCacheName('cadenza-v2-4-precache'), true);
 
-  assert.equal(isLegacyOrStaleCacheName('cadenza-v2-5-precache-https://cadenza.onrender.com/'), false);
+  assert.equal(isLegacyOrStaleCacheName('velotune-v3-0-precache-https://velotune.onrender.com/'), false);
   assert.equal(isLegacyOrStaleCacheName('google-fonts-cache'), false);
   assert.equal(isLegacyOrStaleCacheName('gstatic-fonts-cache'), false);
 
-  // Forced full rotation cleans even cadenza-v2-5 caches while keeping Google Fonts intact
-  assert.equal(isLegacyOrStaleCacheName('cadenza-v2-5-precache-https://cadenza.onrender.com/', true), true);
+  // Forced full rotation cleans even velotune-v3-0 caches while keeping Google Fonts intact
+  assert.equal(isLegacyOrStaleCacheName('velotune-v3-0-precache-https://velotune.onrender.com/', true), true);
   assert.equal(isLegacyOrStaleCacheName('google-fonts-cache', true), false);
   assert.equal(isLegacyOrStaleCacheName('gstatic-fonts-cache', true), false);
 });
 
 test('Service worker URL classifiers separate canonical workers from legacy registrations', () => {
-  assert.equal(isCanonicalSwScriptUrl('https://cadenza.onrender.com/sw.js'), true);
+  assert.equal(isCanonicalSwScriptUrl('https://velotune.onrender.com/sw.js'), true);
   assert.equal(isCanonicalSwScriptUrl('https://localhost:3000/dev-sw.js?dev-sw'), true);
-  assert.equal(isLegacySwScriptUrl('https://cadenza.onrender.com/sw.js'), false);
+  assert.equal(isLegacySwScriptUrl('https://velotune.onrender.com/sw.js'), false);
   assert.equal(isLegacySwScriptUrl('https://localhost:3000/dev-sw.js?dev-sw'), false);
 
-  assert.equal(isLegacySwScriptUrl('https://cadenza.onrender.com/service-worker.js'), true);
-  assert.equal(isLegacySwScriptUrl('https://cadenza.onrender.com/legacy/sw.js'), true);
+  assert.equal(isLegacySwScriptUrl('https://velotune.onrender.com/service-worker.js'), true);
+  assert.equal(isLegacySwScriptUrl('https://velotune.onrender.com/legacy/sw.js'), true);
 });
 
 test('shouldAutoReloadForUpdate protects active playback and preview frames while honoring explicit user reloads', () => {
@@ -69,22 +70,34 @@ test('shouldAutoReloadForUpdate protects active playback and preview frames whil
 });
 
 test('compareSemver and resolveMigrationSourceVersion detect all legacy upgrade paths accurately', () => {
-  assert.equal(compareSemver('2.5.0', '2.4.0'), 1);
-  assert.equal(compareSemver('2.4.0', '2.5.0'), -1);
-  assert.equal(compareSemver('2.5.0', '2.5.0'), 0);
+  assert.equal(compareSemver('3.0.0', '2.5.0'), 1);
+  assert.equal(compareSemver('2.5.0', '3.0.0'), -1);
+  assert.equal(compareSemver('3.0.0', '3.0.0'), 0);
 
   assert.equal(
     resolveMigrationSourceVersion({
-      currentStorageVersion: '2.4.0',
+      currentStorageVersion: '2.5.0',
+      legacyCadenzaVersion: null,
       legacySonaraVersion: null,
       legacyVelotuneVersion: null,
       hadLegacyCaches: false,
     }),
-    '2.4.0'
+    '2.5.0'
   );
   assert.equal(
     resolveMigrationSourceVersion({
       currentStorageVersion: null,
+      legacyCadenzaVersion: '2.5.0',
+      legacySonaraVersion: null,
+      legacyVelotuneVersion: null,
+      hadLegacyCaches: true,
+    }),
+    '2.5.0'
+  );
+  assert.equal(
+    resolveMigrationSourceVersion({
+      currentStorageVersion: null,
+      legacyCadenzaVersion: null,
       legacySonaraVersion: '2.1.0',
       legacyVelotuneVersion: null,
       hadLegacyCaches: true,
@@ -94,6 +107,7 @@ test('compareSemver and resolveMigrationSourceVersion detect all legacy upgrade 
   assert.equal(
     resolveMigrationSourceVersion({
       currentStorageVersion: null,
+      legacyCadenzaVersion: null,
       legacySonaraVersion: null,
       legacyVelotuneVersion: '1.8.0',
       hadLegacyCaches: true,
@@ -103,6 +117,7 @@ test('compareSemver and resolveMigrationSourceVersion detect all legacy upgrade 
   assert.equal(
     resolveMigrationSourceVersion({
       currentStorageVersion: null,
+      legacyCadenzaVersion: null,
       legacySonaraVersion: null,
       legacyVelotuneVersion: null,
       hadLegacyCaches: true,
@@ -113,16 +128,18 @@ test('compareSemver and resolveMigrationSourceVersion detect all legacy upgrade 
   assert.equal(
     resolveMigrationSourceVersion({
       currentStorageVersion: null,
+      legacyCadenzaVersion: null,
       legacySonaraVersion: null,
       legacyVelotuneVersion: null,
       hadLegacyCaches: false,
     }),
     null
   );
-  // Already on v2.5.0
+  // Already on v3.0.0
   assert.equal(
     resolveMigrationSourceVersion({
-      currentStorageVersion: '2.5.0',
+      currentStorageVersion: '3.0.0',
+      legacyCadenzaVersion: '2.5.0',
       legacySonaraVersion: '2.4.0',
       legacyVelotuneVersion: null,
       hadLegacyCaches: true,
@@ -142,7 +159,7 @@ test('PWAUpdateBanner, useAppUpdate, and App render cleanly under Vite SSR', asy
     const bannerMod = await vite.ssrLoadModule('/src/components/PWAUpdateBanner.tsx');
     const appMod = await vite.ssrLoadModule('/src/App.tsx');
 
-    assert.equal(appUpdateMod.APP_VERSION, '2.5.0');
+    assert.equal(appUpdateMod.APP_VERSION, '3.0.0');
     assert.equal(typeof appUpdateMod.reconcileLegacyServiceWorkers, 'function');
     assert.equal(typeof appUpdateMod.applyPendingAppUpdateNow, 'function');
 

@@ -3,7 +3,7 @@ export function syncDynamicSeoTags(): void {
 
   const origin = window.location.origin;
   const canonicalUrl = `${origin}${window.location.pathname}`;
-  const absoluteOgImage = `${origin}/sonara-icon-512-v2.png`;
+  const absoluteOgImage = `${origin}/pwa-512x512.png`;
 
   const canonicalEl = document.querySelector('link[rel="canonical"]');
   if (canonicalEl) {

@@ -126,17 +126,18 @@ export const DEFAULT_AUDIO_ENHANCEMENT: AudioEnhancementSettings = {
   crossfadeSeconds: 0,
 };
 
-export function sanitizeAudioEnhancement(raw: any): AudioEnhancementSettings {
+export function sanitizeAudioEnhancement(raw: unknown): AudioEnhancementSettings {
   if (!raw || typeof raw !== 'object') {
     return DEFAULT_AUDIO_ENHANCEMENT;
   }
 
+  const record = raw as Record<string, unknown>;
   const validPresetIds = new Set<string>([
     ...EQ_PRESETS.map((p) => p.id),
     'custom',
   ]);
 
-  const rawBands = Array.isArray(raw.bands) ? raw.bands : DEFAULT_AUDIO_ENHANCEMENT.bands;
+  const rawBands = Array.isArray(record.bands) ? record.bands : DEFAULT_AUDIO_ENHANCEMENT.bands;
   const bands: [number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0];
   for (let i = 0; i < 6; i++) {
     const val = Number(rawBands[i]);
@@ -149,29 +150,31 @@ export function sanitizeAudioEnhancement(raw: any): AudioEnhancementSettings {
   };
 
   const normTarget: NormalizationTargetLevel =
-    raw.normalizationTarget === 'quiet' ||
-    raw.normalizationTarget === 'normal' ||
-    raw.normalizationTarget === 'loud'
-      ? raw.normalizationTarget
+    record.normalizationTarget === 'quiet' ||
+    record.normalizationTarget === 'normal' ||
+    record.normalizationTarget === 'loud'
+      ? record.normalizationTarget
       : 'normal';
 
+  const presetCandidate = typeof record.presetId === 'string' ? record.presetId : '';
+
   return {
-    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : DEFAULT_AUDIO_ENHANCEMENT.enabled,
-    presetId: validPresetIds.has(raw.presetId)
-      ? (raw.presetId as EqualizerPresetId)
+    enabled: typeof record.enabled === 'boolean' ? record.enabled : DEFAULT_AUDIO_ENHANCEMENT.enabled,
+    presetId: validPresetIds.has(presetCandidate)
+      ? (presetCandidate as EqualizerPresetId)
       : DEFAULT_AUDIO_ENHANCEMENT.presetId,
     bands,
-    bassBoost: Math.round(clampNum(raw.bassBoost, 0, 100, 0)),
-    vocalClarity: Math.round(clampNum(raw.vocalClarity, 0, 100, 0)),
-    preampDb: Math.round(clampNum(raw.preampDb, -6, 6, 0) * 2) / 2,
+    bassBoost: Math.round(clampNum(record.bassBoost, 0, 100, 0)),
+    vocalClarity: Math.round(clampNum(record.vocalClarity, 0, 100, 0)),
+    preampDb: Math.round(clampNum(record.preampDb, -6, 6, 0) * 2) / 2,
     loudnessNormalization:
-      typeof raw.loudnessNormalization === 'boolean' ? raw.loudnessNormalization : false,
+      typeof record.loudnessNormalization === 'boolean' ? record.loudnessNormalization : false,
     normalizationTarget: normTarget,
     crossfadeEnabled:
-      typeof raw.crossfadeEnabled === 'boolean'
-        ? raw.crossfadeEnabled && clampNum(raw.crossfadeSeconds, 0, 10, 0) > 0
+      typeof record.crossfadeEnabled === 'boolean'
+        ? record.crossfadeEnabled && clampNum(record.crossfadeSeconds, 0, 10, 0) > 0
         : false,
-    crossfadeSeconds: Math.round(clampNum(raw.crossfadeSeconds, 0, 10, 0)),
+    crossfadeSeconds: Math.round(clampNum(record.crossfadeSeconds, 0, 10, 0)),
   };
 }
 

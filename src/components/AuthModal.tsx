@@ -14,7 +14,8 @@ import {
   LocalListenerProfile,
   PROFILE_AVATAR_COLORS,
 } from '../services/auth';
-import { SonaraMark } from './BrandLogo';
+import { VeloTuneMark } from './BrandLogo';
+import { BRAND_NAME } from '../constants/brand';
 
 export type AuthModalTab = 'profiles' | 'edit-profile';
 
@@ -109,30 +110,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       className="fixed inset-0 z-[115] flex items-end sm:items-center justify-center bg-[#080713]/80 backdrop-blur-md p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="sonara-auth-title"
+      aria-labelledby="velotune-auth-title"
       onClick={onClose}
     >
       <div
         className="w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[#100D20] border border-[#8A2BE2]/25 shadow-2xl p-6 sm:p-7 space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header with SONARA Emblem */}
+        {/* Header with Velo Tune Emblem */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <SonaraMark
-              size={40}
-              className="shrink-0 drop-shadow-[0_4px_14px_rgba(138,43,226,0.45)]"
-            />
+            <VeloTuneMark size={40} className="shrink-0" />
             <div>
               <h2
-                id="sonara-auth-title"
+                id="velotune-auth-title"
                 className="font-display text-lg sm:text-xl font-bold text-[#F8F9FF]"
               >
                 {tab === 'edit-profile' ? 'Edit Device Account' : 'Device Account'}
               </h2>
               <p className="text-xs text-[#A9A5C7] mt-0.5">
                 {tab === 'edit-profile'
-                  ? 'Update how your device profile appears across Cadenza'
+                  ? `Update how your device profile appears across ${BRAND_NAME}`
                   : 'Automatic offline-ready listener accounts saved on this device'}
               </p>
             </div>
