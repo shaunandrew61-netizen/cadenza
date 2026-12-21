@@ -1,14 +1,16 @@
-FROM node:22-slim
+FROM node:22.24.0-slim
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
+COPY --from=oven/bun:1.4.5-slim /usr/local/bin/bun /usr/local/bin/bun
+
 WORKDIR /app
 
-COPY package.json ./
-RUN npm install --no-audit --no-fund --legacy-peer-deps \
-  && npm cache clean --force
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile \
+  && rm -rf /root/.bun/install/cache
 
 COPY . .
 

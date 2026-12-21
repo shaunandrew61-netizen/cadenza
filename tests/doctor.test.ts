@@ -14,12 +14,12 @@ import {
 test('parseEnvContent handles comments, quoted strings, and blank lines cleanly', () => {
   const parsed = parseEnvContent(`
 # Comment line
-GEMINI_API_KEY="AIzaTestExampleKey123456"
+GEMINI_API_KEY="test-example-key-1234567890"
 PORT='3000'
 APP_URL=http://localhost:3000
 EMPTY=""
 `) as Record<string, string>;
-  assert.equal(parsed.GEMINI_API_KEY, 'AIzaTestExampleKey123456');
+  assert.equal(parsed.GEMINI_API_KEY, 'test-example-key-1234567890');
   assert.equal(parsed.PORT, '3000');
   assert.equal(parsed.APP_URL, 'http://localhost:3000');
   assert.equal(parsed.EMPTY, '');
@@ -38,7 +38,7 @@ test('validateFirebaseAppletConfig verifies required fields and rejects placehol
     validateFirebaseAppletConfig({
       projectId: 'pristine-binder-sw1rw',
       appId: '1:123:web:abc',
-      apiKey: 'AIzaTestKey',
+      apiKey: 'test-firebase-web-key',
       authDomain: 'pristine-binder-sw1rw.firebaseapp.com',
       firestoreDatabaseId: 'ai-studio-db',
     }).ok,
@@ -49,7 +49,7 @@ test('validateFirebaseAppletConfig verifies required fields and rejects placehol
     validateFirebaseAppletConfig({
       projectId: 'remixed-project-id',
       appId: '1:123:web:abc',
-      apiKey: 'AIzaTestKey',
+      apiKey: 'test-firebase-web-key',
       authDomain: 'example.firebaseapp.com',
       firestoreDatabaseId: '(default)',
     }).ok,
@@ -61,11 +61,11 @@ test('hasConfiguredGeminiKey rejects placeholders and accepts real-looking keys 
   assert.equal(hasConfiguredGeminiKey({ GEMINI_API_KEY: 'MY_GEMINI_API_KEY' }, {}), false);
   assert.equal(hasConfiguredGeminiKey({ GEMINI_API_KEY: '' }, {}), false);
   assert.equal(
-    hasConfiguredGeminiKey({ GEMINI_API_KEY: 'AIzaSyTestFakePortableKey12345' }, {}),
+    hasConfiguredGeminiKey({ GEMINI_API_KEY: 'test-portable-key-12345678' }, {}),
     true
   );
   assert.equal(
-    hasConfiguredGeminiKey({}, { GEMINI_API_KEY: 'AIzaSyEnvInjectedKey123456' }),
+    hasConfiguredGeminiKey({}, { GEMINI_API_KEY: 'test-env-injected-key-123456' }),
     true
   );
 });
